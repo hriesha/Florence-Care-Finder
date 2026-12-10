@@ -107,3 +107,25 @@ document.getElementById("skip").addEventListener("click", () => demo(
   threadEl.scrollTop = threadEl.scrollHeight;
   setInterval(refresh, 1000);
 })();
+
+// Start over: wipes the thread back to sign-up. Asks for a second click, since it can't be undone.
+const resetButton = document.getElementById("reset");
+let resetArmed = false;
+resetButton.addEventListener("click", async () => {
+  if (!resetArmed) {
+    resetArmed = true;
+    resetButton.textContent = "Click again to wipe this thread";
+    setTimeout(() => { resetArmed = false; resetButton.textContent = "Start over"; }, 4000);
+    return;
+  }
+  resetButton.disabled = true;
+  resetButton.textContent = "Starting over…";
+  try {
+    await post("/demo/reset", {});
+    location.reload();
+  } catch (error) {
+    resetButton.disabled = false;
+    resetButton.textContent = "Start over";
+    document.getElementById("note").textContent = "That didn't work: " + error.message;
+  }
+});

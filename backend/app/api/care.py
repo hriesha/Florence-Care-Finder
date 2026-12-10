@@ -68,6 +68,23 @@ def office_reply(request_id: uuid.UUID, reply: OfficeReply) -> dict:
         return {"told_dana": told}
 
 
+@router.post("/demo/reset")
+def demo_reset() -> dict:
+    """Demo only: wipe everything and seed again, back to a thread with just the sign-up texts."""
+    import importlib.util
+    from pathlib import Path
+
+    from app.store import seeding
+    path = Path(__file__).resolve().parents[3] / "scripts" / "seed.py"
+    spec = importlib.util.spec_from_file_location("seed", path)
+    seed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed)
+    with connect() as conn:
+        seeding.wipe(conn)
+    seed.main()
+    return {"reset": True}
+
+
 @router.post("/care-requests/{request_id}/skip-to-check-in")
 def skip_to_check_in(request_id: uuid.UUID) -> dict:
     """Demo only: run the follow-up worker as if the clock had reached this request's check-in."""
