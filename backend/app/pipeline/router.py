@@ -7,13 +7,16 @@ import psycopg
 from app.matching.preferences import Preferences, describe
 from app.matching.rank import need_from_facts, rank, thread_text
 from app.pipeline.burst import Turn
-from app.pipeline.extract import CHILD_FACTS, Extraction, Extractor, verify
+from app.pipeline.extract import CHILD_FACTS, Extraction, Extractor, apply_changes, verify
 from app.store import care_requests, facts, families, messages
 from app.store.providers import providers_by_specialty
 
 ASK_SPECIALTY = ("What kind of specialist are you looking for? "
                  "I can search orthopedics, neurology, physical therapy and orthotics.")
 ASK_MUST = "Is that a must, or just something you'd prefer?"
+NOTED = "Got it, I've noted that."
+UPDATED = "Got it, I've updated that and re-checked the list."
+ANYTIME = "Anytime. I'm here when you need me."
 NOT_BUILT = "I can't do that part yet, but I've noted it."
 FALLBACK = "I can help find a specialist. What are you looking for?"
 
@@ -32,12 +35,15 @@ def _context(known: dict, request: dict | None) -> dict:
     }
 
 
-def _save_facts(conn, turn: Turn, child_id, ex: Extraction) -> None:
+def _save_facts(conn, turn: Turn, child_id, ex: Extraction) -> bool:
+    """Returns True if anything Florence knows changed."""
+    changed = False
     for fact in ex.facts:
-        facts.set_fact(
+        changed |= facts.set_fact(
             conn, turn.family_id, child_id if fact.key in CHILD_FACTS else None,
             fact.key, fact.value.strip(), turn.source_of(fact.quote), fact.quote,
         )
+    return changed
 
 
 def _search(conn, turn: Turn, request: dict, child_id, today: date) -> str:
@@ -65,7 +71,7 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     request = care_requests.open_request(conn, turn.family_id)
 
     ex, _dropped = verify(extract(turn.text, _context(known, request)), turn.text)
-    _save_facts(conn, turn, child_id, ex)
+    learned = _save_facts(conn, turn, child_id, ex)
     last = turn.messages[-1]["id"]
 
     if ex.intent == "find_care" and (request is None or (ex.specialty and request["specialty"]
@@ -78,13 +84,15 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
         else:
             specialty = ex.specialty or request["specialty"]
             old = Preferences.from_dict(request["preferences"])
-            new = Preferences.from_dict(ex.preferences.model_dump()) if ex.preferences else old
+            new = Preferences.from_dict(apply_changes(request["preferences"], ex.preference_changes))
             if specialty != request["specialty"] or new != old:
                 care_requests.set_search(conn, request["id"], specialty, new.to_dict())
                 request = {**request, "specialty": specialty, "preferences": new.to_dict()}
             if not specialty:
                 reply = ASK_SPECIALTY
-            elif ex.preference_unclear and not ex.preferences:
+            elif ex.intent == "change_ranking" and ex.preference_unclear and not ex.preference_changes:
+                # Only worth a question when ranking is all she wrote about. A new search goes
+                # ahead; its reply already asks what matters to her.
                 reply = ASK_MUST
             else:
                 reply = _search(conn, turn, request, child_id, today)
@@ -92,6 +100,13 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
         reply = describe(Preferences.from_dict(request["preferences"]) if request else Preferences())
     elif ex.intent in ("pick", "approve", "not_now"):
         reply = NOT_BUILT
+    elif learned and request and request["specialty"]:
+        # A new plan or zip changes who fits, so the list she has is out of date.
+        reply = UPDATED + "\n" + _search(conn, turn, request, child_id, today)
+    elif learned:
+        reply = NOTED
+    elif ex.intent == "smalltalk":
+        reply = ANYTIME
     else:
         reply = FALLBACK
 
