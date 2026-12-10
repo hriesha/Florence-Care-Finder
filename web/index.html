@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Florence</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="stage">
+    <main class="phone">
+      <header class="bar">
+        <div class="avatar" aria-hidden="true">F</div>
+        <div>
+          <h1>Florence</h1>
+          <p>Helping you find care for Sam</p>
+        </div>
+      </header>
+      <div class="thread" id="thread" role="log" aria-live="polite" aria-label="Conversation with Florence"></div>
+      <form class="composer" id="composer">
+        <label for="text" hidden>Message</label>
+        <input id="text" autocomplete="off" placeholder="Text Florence" maxlength="2000">
+        <button class="send" type="submit">Send</button>
+      </form>
+    </main>
+
+    <aside class="demo" aria-label="Demo controls">
+      <h2>Demo controls</h2>
+      <p>Not part of the product. These stand in for the doctor's office and the calendar, which are simulated.</p>
+      <div class="state" id="state">No request yet.</div>
+      <button class="secondary" id="booked" disabled>Office replies: appointment offered</button>
+      <button class="secondary" id="declined" disabled>Office replies: not taking patients</button>
+      <button class="secondary" id="skip" disabled>Skip ahead to the check-in day</button>
+      <p class="note" id="note" role="status"></p>
+    </aside>
+  </div>
+  <script src="common.js"></script>
+  <script src="thread.js"></script>
+</body>
+</html>
