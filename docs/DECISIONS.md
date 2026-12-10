@@ -38,6 +38,6 @@ Cost: the lookup only works for doctors in the directory, so Florence has to say
 Short numbered blocks with space between them, three options at most, details on a linked page. A bare "2" is a full reply.
 Cost: less shown in the thread; the caveats past the first one are a tap away.
 
-## 10. The model reads, it doesn't write
-One model call per turn to classify and extract, with every fact quoted from her words. What Florence says and what goes to an office are templates built from stored facts.
-Cost: replies are stiffer than a model would write.
+## 10. The model reads; it writes only when Dana asks, and is checked
+One model call per turn to classify and extract, with every fact quoted from her words. What Florence says, and the first draft to an office, are templates built from stored facts. The one exception: if Dana says how the draft should read ("send it as though I wrote it"), the model rewords it. The new version is thrown away if any fact from the old one is missing or a new number appears, and it still needs her yes.
+Cost: the check catches dropped facts and new numbers, not an invented sentence without one. Her reading it before saying yes is the last line.

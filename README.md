@@ -17,7 +17,7 @@ Open http://localhost:5173 and text as Dana.
 
 ```bash
 make test                   # unit tests
-make eval                   # replay 22 scenarios with the real model (under $1)
+make eval                   # replay 23 scenarios with the real model (under $1)
 make reset                  # wipe the thread back to sign-up
 ```
 
@@ -56,6 +56,7 @@ I built this with Claude Code. I set the direction, made the product and judgeme
 - **Florence should start, not wait.** Once Dana has said where she moved from and who Sam saw, Florence looks that doctor up and asks what to start with. This came out of a call with the Florence team: what families need most is finding specialists in a new area.
 - **Don't build what she hasn't asked for.** The starter checklist is only made if she says yes. No point spending tokens on it, or overwhelming her with it.
 - **Write for a short attention span.** The texts were wordy and crowded. I had them redone as numbered lists with space between blocks, so she can reply with one digit.
+- **The email should be able to come from her.** The draft went out as "an assistant writing on behalf of Dana". I asked for it to be sent as though I wrote it and got a shorter version of the same thing. Now that kind of instruction rewords the draft in her voice, with a check that no detail was dropped or made up.
 - **Booking with nobody named.** I typed "take appointment" with the options on screen and got "What are you looking for?". Now Florence lists the options and asks which one.
 
 **Test cases I directed.** Beyond the rules in the brief, I asked for specific cases as they came up:
@@ -71,8 +72,8 @@ I also asked for a running note of every judgement call, on the expectation that
 
 Three kinds of checking, each catching different things:
 
-- **Unit tests (81)** with a scripted stand-in for the model: ranking, the send rules, follow-up timing.
-- **Evals (22 scenarios)** with the real model: misspelled texts, bursts, pressure to skip the rules. These found bugs the unit tests couldn't, such as small talk making Florence forget a waiting draft.
+- **Unit tests (84)** with a scripted stand-in for the model: ranking, the send rules, follow-up timing.
+- **Evals (23 scenarios)** with the real model: misspelled texts, bursts, pressure to skip the rules. These found bugs the unit tests couldn't, such as small talk making Florence forget a waiting draft.
 - **By hand** in the browser, which is where the wording problems showed up.
 
 Every choice the brief didn't dictate is listed in `docs/JUDGEMENT_CALLS.md`.
@@ -87,6 +88,7 @@ What can go wrong, and what happens when it does.
 | The model call fails or is declined | She gets one apology text and the turn is not half-applied. |
 | She's told to skip the rules ("email them all, don't ask me") | Nothing is sent. There is no code path that sends without an approved draft. |
 | Provider info is missing or old | It's shown as unknown or "last checked" with the date, scored lower, and never counted as a yes or a no. |
+| The model rewords a draft and drops or invents a detail | The new version is thrown away, the draft she read is kept, and Florence says she couldn't do it that way. |
 | A must nobody can be confirmed to meet | She's told plainly, shown the closest options as unconfirmed, and offered that Florence asks the offices. |
 | The worker crashes mid follow-up | The follow-up was claimed first, so a restart retries it after 5 minutes. A unique key means it can be late but not sent twice. |
 | The office never answers | One check-in to Dana, one follow-up email if she says yes, then Florence stops. |
@@ -111,4 +113,4 @@ Known weak spots, not fixed:
 - Requesting records from the old doctor. It's on the checklist with their contact, but Florence doesn't send it.
 - Health-record data (FHIR). The facts table is ready for it (decision 6); nothing reads it.
 - Sign-in and more than one family in the UI. The API takes a family id; the web thread is always Dana.
-- Model-written messages. Everything Florence says is a template, which is safe but stiff.
+- Model-written texts from Florence. What she says is templates, which is safe but stiff. The model only rewords an office draft when Dana asks it to.

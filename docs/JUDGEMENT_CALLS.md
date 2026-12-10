@@ -18,6 +18,7 @@ These came from using the app by hand or from the evals, not from planning.
 | Texts that changed two things at once lost one of them (found with the real model). | The model returns one change per phrase and the code merges them into what she'd already said. |
 | A misspelled plan name was "corrected" by guesswork. | The model is shown the plan names in the directory. If hers isn't clearly one of them, her spelling is kept. |
 | "zip is 9815" got a generic reply. | A value that can't be right isn't stored or repaired. Florence asks for it again. |
+| "Send it as though I wrote it" got a shorter version still signed by the assistant. | The model rewords the draft in her voice, first person, signed with her name, not shorter unless asked. Kept only if every fact survived and no new number appeared. |
 
 ## Matching
 
@@ -51,7 +52,7 @@ These came from using the app by hand or from the evals, not from planning.
 ## Reading her texts (model)
 
 - One model call per turn, Claude Opus 5.5 at low effort, with a fallback model if a safety filter declines.
-- The model only classifies and extracts. It never writes what Florence says or what goes to an office.
+- The model classifies and extracts. It never writes what Florence says. It rewords an office draft only when Dana says how it should read, and the result is checked against the draft it came from.
 - Every extracted fact must quote her words. If the quote isn't in the text, the fact is dropped.
 - "Takes our insurance" is a must. So is "someone who actually knows CP kids", which is a strong reading of a casual phrase.
 - "Ideally", "would be good", "would be nice" count for more, not as musts.
@@ -61,7 +62,8 @@ These came from using the app by hand or from the evals, not from planning.
 
 - The request to an office is a fixed template built from facts on file. A missing fact is left out, not guessed.
 - An edit is her own words added as "Note from Dana". Florence doesn't rewrite the draft.
-- Florence signs as an assistant writing on Dana's behalf.
+- By default Florence signs as an assistant writing on Dana's behalf. If Dana asks, the email goes in her own voice and name; a follow-up is signed the same way the request was.
+- An instruction about how a draft reads (voice, tone, length) is a rewrite; words to add are still added as her own note. A rewording that fails the check is discarded rather than retried.
 - The old doctor is named only in a request to the same kind of specialist.
 - Check-in with Dana is 3 days after sending at 10:00 her time. Weekends roll to Monday.
 - No check-in between 21:00 and 08:00. It moves to when quiet hours end.
