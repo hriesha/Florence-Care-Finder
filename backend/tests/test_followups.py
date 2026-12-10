@@ -1,0 +1,243 @@
+"""Drafts, approvals, the outbox and follow-ups: nothing goes out without a yes, and nothing goes twice."""
+from datetime import date, datetime, time, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+from app.care import drafts as wording
+from app.care import service as care
+from app.followups import worker
+from app.followups.schedule import in_quiet_hours, nudge_due, quiet_ends
+from app.main import app
+from app.pipeline.extract import Extraction
+from app.pipeline.router import NOTHING_OPEN, handle_turn
+from app.store import care_requests, drafts, followups, messages
+from app.store.db import connect
+from test_pipeline import ORTHO, T0, TODAY, family, say, scripted  # noqa: F401
+
+LA = "America/Los_Angeles"
+MONDAY_10AM = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)      # 10:00 in Seattle
+client = TestClient(app)
+
+
+def turn(conn, fam, text, extraction, minutes, now=T0):
+    """Dana sends one text `minutes` after T0 and Florence answers it."""
+    return handle_turn(conn, say(conn, fam, text, at=T0 + timedelta(minutes=minutes)),
+                       scripted(extraction), TODAY, now)
+
+
+def sent_request(conn, fam):
+    """Walk a family to 'awaiting_reply': search, pick the top option, say yes. Sent Thursday 10am."""
+    turn(conn, fam, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    turn(conn, fam, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
+    reply = turn(conn, fam, "yes send it", Extraction(intent="approve"), 2)
+    conn.commit()
+    return care_requests.open_request(conn, fam["id"]), reply
+
+
+def last_out(conn, fam):
+    return [m for m in messages.thread(conn, fam["id"]) if m["direction"] == "out"][-1]["body"]
+
+
+# Scheduling -------------------------------------------------------------
+
+def test_check_in_is_three_days_on_at_10am_local_and_skips_the_weekend():
+    due, local_day = nudge_due(T0, LA)                    # sent Thursday Dec 10
+    assert local_day == date(2026, 12, 14)                # Sunday rolls to Monday
+    assert due == MONDAY_10AM
+
+
+def test_check_in_time_follows_the_clock_change():
+    # Sent Thursday before US clocks go forward (Sunday Mar 14, 2027); due the Monday after.
+    due, local_day = nudge_due(datetime(2027, 3, 11, 18, 0, tzinfo=timezone.utc), LA)
+    assert local_day == date(2027, 3, 15)
+    assert due == datetime(2027, 3, 15, 17, 0, tzinfo=timezone.utc)    # still 10:00 local, now UTC-7
+
+
+def test_quiet_hours_wrap_midnight():
+    start, end = time(21, 0), time(8, 0)
+    assert in_quiet_hours(time(23, 0), start, end) and in_quiet_hours(time(7, 59), start, end)
+    assert not in_quiet_hours(time(8, 0), start, end) and not in_quiet_hours(time(20, 59), start, end)
+    late = datetime(2026, 12, 15, 7, 0, tzinfo=timezone.utc)           # 23:00 Monday in Seattle
+    assert quiet_ends(late, LA, end) == datetime(2026, 12, 15, 16, 0, tzinfo=timezone.utc)
+
+
+# Draft wording ------------------------------------------------------------
+
+def test_draft_uses_only_facts_on_file_and_cites_them():
+    facts = {"age": {"id": "a", "value": "7"}, "diagnosis": {"id": "d", "value": "cerebral palsy"},
+             "zip": {"id": "z", "value": "98115"}}
+    draft = wording.request_draft("Dana", "Sam", "pediatric orthopedics", facts)
+    assert "Diagnosis: cerebral palsy" in draft["body"] and "Sam (age 7)" in draft["body"]
+    assert "Insurance" not in draft["body"]               # no plan on file, so no line, not a guess
+    assert draft["fact_ids"] == ["a", "d", "z"]
+
+
+# Approval and sending -----------------------------------------------------
+
+def test_picking_writes_a_draft_and_sends_nothing(conn, family):
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    reply = turn(conn, family, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
+    request = care_requests.open_request(conn, family["id"])
+    assert request["state"] == "drafted"
+    assert "Here's what I'd send to Mossgate Children's Bone & Spine" in reply and "Send it?" in reply
+    draft = drafts.latest_draft(conn, request["id"])
+    assert draft["version"] == 1 and draft["approved_at"] is None
+    assert "Insurance: Fernleaf Health PPO" in draft["body"]
+    assert len(draft["fact_ids"]) == 3
+    assert drafts.outbox(conn, request["id"]) == []
+    assert not drafts.send(conn, draft["id"])              # the store itself refuses an unapproved draft
+
+
+def test_an_edit_makes_a_new_version_and_yes_approves_only_that_one(conn, family):
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    turn(conn, family, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
+    reply = turn(conn, family, "add that he uses a wheelchair",
+                 Extraction(intent="edit_draft", edit_note="he uses a wheelchair"), 2)
+    assert "new version" in reply and "Send this one?" in reply
+    request = care_requests.open_request(conn, family["id"])
+    assert drafts.outbox(conn, request["id"]) == []        # the edit did not send anything
+
+    reply = turn(conn, family, "yes", Extraction(intent="approve"), 3)
+    assert reply.startswith("Sent to Mossgate Children's Bone & Spine. If they haven't answered by Monday, Dec 14")
+    rows = conn.execute("SELECT version, approved_at IS NOT NULL, body FROM drafts "
+                        "WHERE care_request_id = %s ORDER BY version", (request["id"],)).fetchall()
+    assert [(r[0], r[1]) for r in rows] == [(1, False), (2, True)]
+    assert "Note from Dana: he uses a wheelchair" in rows[1][2]
+    assert [(o["version"], o["kind"]) for o in drafts.outbox(conn, request["id"])] == [(2, "request")]
+
+
+def test_an_unclear_text_while_a_draft_waits_sends_nothing(conn, family):
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    turn(conn, family, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
+    assert turn(conn, family, "hmm change it", Extraction(intent="other"), 2) == care.STILL_WAITING
+    assert drafts.outbox(conn, care_requests.open_request(conn, family["id"])["id"]) == []
+
+
+def test_a_second_yes_sends_nothing_more(conn, family):
+    request, _ = sent_request(conn, family)
+    assert request["state"] == "awaiting_reply"
+    assert turn(conn, family, "yes", Extraction(intent="approve"), 5) == care.NOTHING_TO_SEND
+    assert len(drafts.outbox(conn, request["id"])) == 1
+
+
+def test_yes_with_nothing_open_does_nothing(conn, family):
+    assert turn(conn, family, "yes", Extraction(intent="approve"), 0) == NOTHING_OPEN
+
+
+def test_a_made_up_pick_is_asked_about_not_acted_on(conn, family):
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    reply = turn(conn, family, "ok", Extraction(intent="pick", pick_option=2, pick_quote="the second one"), 1)
+    assert reply == care.WHICH_ONE
+    assert care_requests.open_request(conn, family["id"])["state"] == "shortlisted"
+
+
+# Follow-ups -------------------------------------------------------------
+
+def test_follow_up_fires_once_when_due_and_never_again(conn, family):
+    request, _ = sent_request(conn, family)
+    [pending] = followups.for_request(conn, request["id"])
+    assert (pending["kind"], pending["status"], pending["due_at"]) == ("nudge_parent", "pending", MONDAY_10AM)
+
+    worker.tick(MONDAY_10AM - timedelta(minutes=1))
+    assert followups.for_request(conn, request["id"])[0]["status"] == "pending"
+
+    before = len(messages.thread(conn, family["id"]))
+    worker.tick(MONDAY_10AM)
+    worker.tick(MONDAY_10AM + timedelta(minutes=1))
+    worker.tick(MONDAY_10AM + timedelta(days=3))
+    conn.commit()
+    thread = messages.thread(conn, family["id"])
+    assert len(thread) == before + 1
+    assert "hasn't answered the request I sent Thursday, Dec 10" in thread[-1]["body"]
+    assert followups.for_request(conn, request["id"])[0]["status"] == "fired"
+    draft = drafts.latest_draft(conn, request["id"])
+    assert draft["kind"] == "follow_up" and draft["approved_at"] is None
+    assert len(drafts.outbox(conn, request["id"])) == 1    # the check-in asked; it didn't send
+
+
+def test_worker_that_dies_after_claiming_delays_the_check_in_but_never_doubles_it(conn, family):
+    request, _ = sent_request(conn, family)
+    with connect() as c:                                    # a worker claims the row, then crashes
+        assert followups.claim_due(c, MONDAY_10AM, worker.RECLAIM_AFTER)
+    before = len(messages.thread(conn, family["id"]))
+
+    worker.tick(MONDAY_10AM + timedelta(minutes=2))         # too soon to assume it died
+    conn.commit()
+    assert len(messages.thread(conn, family["id"])) == before
+    worker.tick(MONDAY_10AM + timedelta(minutes=6))         # reclaimed
+    worker.tick(MONDAY_10AM + timedelta(minutes=12))
+    conn.commit()
+    assert len(messages.thread(conn, family["id"])) == before + 1
+
+
+def test_no_check_in_during_quiet_hours(conn, family):
+    request, _ = sent_request(conn, family)
+    late = datetime(2026, 12, 15, 7, 0, tzinfo=timezone.utc)            # 23:00 Monday in Seattle
+    before = len(messages.thread(conn, family["id"]))
+    worker.tick(late)
+    conn.commit()
+    [row] = followups.for_request(conn, request["id"])
+    assert row["status"] == "pending"
+    assert row["due_at"] == datetime(2026, 12, 15, 16, 0, tzinfo=timezone.utc)   # 08:00 Tuesday
+    assert len(messages.thread(conn, family["id"])) == before
+    worker.tick(row["due_at"])
+    conn.commit()
+    assert len(messages.thread(conn, family["id"])) == before + 1
+
+
+def test_yes_to_the_check_in_sends_one_follow_up_and_schedules_no_more(conn, family):
+    request, _ = sent_request(conn, family)
+    worker.tick(MONDAY_10AM)
+    conn.commit()
+    reply = turn(conn, family, "yes pls", Extraction(intent="approve"), 60 * 24 * 4, now=MONDAY_10AM + timedelta(hours=1))
+    assert reply.startswith("Sent the follow-up to Mossgate")
+    assert [o["kind"] for o in drafts.outbox(conn, request["id"])] == ["request", "follow_up"]
+    rows = followups.for_request(conn, request["id"])
+    assert sorted((r["kind"], r["status"]) for r in rows) == [("chase_office", "fired"), ("nudge_parent", "fired")]
+    conn.commit()
+    before = len(messages.thread(conn, family["id"]))
+    worker.tick(MONDAY_10AM + timedelta(days=30))
+    conn.commit()
+    assert len(messages.thread(conn, family["id"])) == before      # nothing left to fire
+    assert turn(conn, family, "yes", Extraction(intent="approve"), 60 * 24 * 5) == care.NOTHING_TO_SEND
+
+
+def test_office_reply_tells_dana_and_cancels_the_check_in(conn, family):
+    request, _ = sent_request(conn, family)
+    r = client.post(f"/care-requests/{request['id']}/office-reply",
+                    json={"body": "We can see Sam on Dec 18 at 2pm.", "outcome": "booked"})
+    assert r.status_code == 200
+    assert last_out(conn, family) == ('Mossgate Children\'s Bone & Spine replied: "We can see Sam on Dec 18 at 2pm."\n'
+                                      "I've marked this as booked.")
+    assert care_requests.get_request(conn, request["id"])["state"] == "booked"
+    assert followups.for_request(conn, request["id"])[0]["status"] == "cancelled"
+    before = len(messages.thread(conn, family["id"]))
+    worker.tick(MONDAY_10AM)
+    conn.commit()
+    assert len(messages.thread(conn, family["id"])) == before
+    again = client.post(f"/care-requests/{request['id']}/office-reply", json={"body": "hello?"})
+    assert again.status_code == 409
+
+
+def test_not_now_parks_the_request_and_stops_nudges(conn, family):
+    request, _ = sent_request(conn, family)
+    assert turn(conn, family, "not now", Extraction(intent="not_now"), 5) == care.PARKED
+    conn.commit()
+    assert care_requests.get_request(conn, request["id"])["state"] == "parked"
+    assert followups.for_request(conn, request["id"])[0]["status"] == "cancelled"
+    before = len(messages.thread(conn, family["id"]))
+    worker.tick(MONDAY_10AM)
+    conn.commit()
+    assert len(messages.thread(conn, family["id"])) == before
+
+
+def test_care_request_page_data(conn, family):
+    request, _ = sent_request(conn, family)
+    data = client.get(f"/care-requests/{request['id']}").json()
+    assert data["request"]["state"] == "awaiting_reply"
+    assert data["provider"]["name"] == "Mossgate Children's Bone & Spine"
+    assert len(data["shortlist"]) == 5 and data["shortlist"][0]["breakdown"]
+    assert data["draft"]["sent_at"] and data["outbox"][0]["status"] == "sent"
+    assert [e["to_state"] for e in data["events"]] == [
+        "searching", "shortlisted", "drafted", "approved", "sent", "awaiting_reply"]
+    assert any(f["parent_name"] == "Dana" for f in client.get("/families").json())
