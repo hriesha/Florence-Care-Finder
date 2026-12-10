@@ -56,6 +56,11 @@ class Preferences:
         )
 
 
+    def to_dict(self) -> dict:
+        return {"more": list(self.more), "less": list(self.less), "ignore": list(self.ignore),
+                "must": list(self.must), "max_wait_days": self.max_wait_days}
+
+
 def weights_for(prefs: Preferences) -> dict[str, float]:
     """Default weights, doubled, halved or zeroed by what she said, then scaled back to 100."""
     raw = {}
