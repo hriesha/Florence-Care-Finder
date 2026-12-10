@@ -57,3 +57,11 @@ def thread(conn: psycopg.Connection, family_id) -> list[dict]:
             (family_id,),
         )
         return cur.fetchall()
+
+
+def last_out(conn: psycopg.Connection, family_id) -> str | None:
+    """The last thing Florence texted, so a bare "1" or "yes" can be read against it."""
+    row = conn.execute(
+        "SELECT body FROM messages WHERE family_id = %s AND direction = 'out' "
+        "ORDER BY received_at DESC LIMIT 1", (family_id,)).fetchone()
+    return row[0] if row else None

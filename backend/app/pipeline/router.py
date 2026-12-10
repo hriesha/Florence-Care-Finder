@@ -32,12 +32,15 @@ def shortlist_link(request_id) -> str:
     return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist.html?r={request_id}"
 
 
-def _context(conn, known: dict, request: dict | None) -> dict:
+def _context(conn, family_id, known: dict, request: dict | None) -> dict:
     plans = known_plans(conn)
+    said = messages.last_out(conn, family_id)
     if not request:
-        return {"facts_on_file": known, "current_search": None, "known_plan_names": plans}
+        return {"facts_on_file": known, "current_search": None, "known_plan_names": plans,
+                "florence_last_text": said}
     draft = drafts.latest_draft(conn, request["id"])
     return {
+        "florence_last_text": said,
         "facts_on_file": known,
         "known_plan_names": plans,
         "current_search": {
@@ -91,7 +94,7 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     request = care_requests.open_request(conn, turn.family_id)
 
     now = now or datetime.now(timezone.utc)
-    ex, _dropped = verify(extract(turn.text, _context(conn, known, request)), turn.text)
+    ex, _dropped = verify(extract(turn.text, _context(conn, turn.family_id, known, request)), turn.text)
     learned = _save_facts(conn, turn, child_id, ex)
     last = turn.messages[-1]["id"]
 
@@ -102,7 +105,7 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     lead = ""
     if prior:
         ex = ex.model_copy(update={"intent": "find_care", "specialty": prior["specialty"]})
-        lead = f"Starting with {prior['specialty']}, since that's what {prior['name']} was.\n"
+        lead = f"Starting with {prior['specialty']}, since that's what {prior['name']} was.\n\n"
 
     if ex.intent == "find_care" and (request is None or (ex.specialty and request["specialty"]
                                                          and ex.specialty != request["specialty"])):
@@ -143,7 +146,7 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
         reply = care.park(conn, request, last)
     elif learned and request and request["specialty"]:
         # A new plan or zip changes who fits, so the list she has is out of date.
-        reply = UPDATED + "\n" + _search(conn, turn, request, child_id, today)
+        reply = UPDATED + "\n\n" + _search(conn, turn, request, child_id, today)
     elif learned and any(f.key in ("prior_provider", "moved_from", "diagnosis") for f in ex.facts) \
             and care_requests.count_requests(conn, turn.family_id) == 0:
         # She's just given her background. Look into it and offer the next step.

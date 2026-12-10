@@ -82,6 +82,8 @@ pick_quote to her words. "the top pick", "your pick" or "the top one" is option 
 asks to book, make or take an appointment, or to go ahead, while options are showing and \
 doesn't say which one, that is still pick: leave pick_option empty. If you can't tell which \
 option, leave pick_option empty.
+If she replies with just a number, read it against the numbered list in florence_last_text: \
+it means that numbered choice (an option to pick, or the thing Florence offered to do).
 - approve: she says yes to whatever Florence last offered: sending the draft that is waiting, \
 a follow-up, or starting to look for specialists.
 - make_checklist: she asks for the starter checklist or to-do list Florence offered.
