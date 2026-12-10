@@ -5,9 +5,9 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.care import service
+from app.care import checklist, service
 from app.followups import worker as followup_worker
-from app.store import care_requests, drafts, families, followups, providers
+from app.store import care_requests, checklists, drafts, families, followups, providers
 from app.store.db import connect
 
 router = APIRouter()
@@ -23,6 +23,15 @@ def list_families() -> list[dict]:
 def latest_care_request(family_id: uuid.UUID) -> dict | None:
     with connect() as conn:
         return care_requests.latest_request(conn, family_id)
+
+
+@router.get("/families/{family_id}/checklist")
+def get_checklist(family_id: uuid.UUID) -> dict:
+    with connect() as conn:
+        row = checklists.get(conn, family_id)
+        if row is None:
+            raise HTTPException(404, "no checklist yet")
+        return {**checklist.with_progress(conn, family_id, row["content"]), "updated_at": row["updated_at"]}
 
 
 @router.get("/care-requests/{request_id}")
