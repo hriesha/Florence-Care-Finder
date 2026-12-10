@@ -21,3 +21,7 @@ Cost: a crash between claim and send needs a reclaim timeout.
 ## 5. Approval is tied to a draft version
 A yes approves one exact draft. Any edit makes a new version that needs its own yes.
 Cost: one extra tap after edits.
+
+## 6. Facts carry a source
+Facts carry a source so EHR data (FHIR) can land in the same table later, marked as EHR-sourced and ranked above what Dana typed. Not built.
+Cost: every fact write has to name its source, even in the seed.
