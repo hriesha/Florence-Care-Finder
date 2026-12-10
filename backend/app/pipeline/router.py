@@ -8,6 +8,7 @@ from app.matching.preferences import Preferences, describe
 from app.matching.rank import need_from_facts, rank, thread_text
 from app.pipeline.burst import Turn
 from app.pipeline.extract import CHILD_FACTS, Extraction, Extractor, apply_changes, verify
+from app.care import checklist, research
 from app.care import service as care
 from app.store import care_requests, drafts, facts, families, messages
 from app.store.providers import providers_by_specialty
@@ -57,18 +58,21 @@ def _save_facts(conn, turn: Turn, child_id, ex: Extraction) -> bool:
 def _search(conn, turn: Turn, request: dict, child_id, today: date) -> str:
     """Rank for this request, store the ranking as a new version, and word the reply."""
     prefs = Preferences.from_dict(request["preferences"])
-    need = need_from_facts(facts.current_facts(conn, turn.family_id, child_id), request["specialty"])
-    matches = rank(need, providers_by_specialty(conn, request["specialty"]), today, prefs=prefs)
+    known = facts.current_facts(conn, turn.family_id, child_id)
+    need = need_from_facts(known, request["specialty"])
+    prior = research.prior_provider(conn, known)
+    matches = rank(need, providers_by_specialty(conn, request["specialty"]), today, prefs=prefs, prior=prior)
     care_requests.save_shortlist(conn, request["id"], [
         {"provider_id": m.provider["id"], "score": m.score,
          "breakdown": [p.as_dict() for p in m.breakdown],
-         "unknowns": {"unknowns": m.unknowns, "unconfirmed": m.unconfirmed}}
+         "unknowns": {"unknowns": m.unknowns, "unconfirmed": m.unconfirmed,
+                      "like_prior": {"name": prior["name"], "shared": m.like_prior} if m.like_prior else None}}
         for m in matches
     ])
     last = turn.messages[-1]["id"]
     care_requests.set_state(conn, request["id"], "shortlisted" if matches else "searching",
                             f"ranked {len(matches)} providers", last)
-    return thread_text(matches, prefs, link=shortlist_link(request["id"]) if matches else None)
+    return thread_text(matches, prefs, link=shortlist_link(request["id"]) if matches else None, prior=prior)
 
 
 def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today: date,
@@ -83,6 +87,15 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     ex, _dropped = verify(extract(turn.text, _context(conn, known, request)), turn.text)
     learned = _save_facts(conn, turn, child_id, ex)
     last = turn.messages[-1]["id"]
+
+    # "Yes" to Florence's offer, or "find someone" with no specialty named: if she has told us
+    # who the child saw before, start with that kind of specialist instead of asking.
+    starting = ex.intent in ("approve", "find_care") and request is None and not ex.specialty
+    prior = research.prior_provider(conn, facts.current_facts(conn, turn.family_id, child_id)) if starting else None
+    lead = ""
+    if prior:
+        ex = ex.model_copy(update={"intent": "find_care", "specialty": prior["specialty"]})
+        lead = f"Starting with {prior['specialty']}, since that's what {prior['name']} was.\n"
 
     if ex.intent == "find_care" and (request is None or (ex.specialty and request["specialty"]
                                                          and ex.specialty != request["specialty"])):
@@ -105,7 +118,9 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
                 # ahead; its reply already asks what matters to her.
                 reply = ASK_MUST
             else:
-                reply = _search(conn, turn, request, child_id, today)
+                reply = lead + _search(conn, turn, request, child_id, today)
+    elif ex.intent == "make_checklist":
+        reply = checklist.create(conn, turn.family_id, child_id, last)
     elif ex.intent == "explain_ranking":
         reply = describe(Preferences.from_dict(request["preferences"]) if request else Preferences())
     elif ex.intent in ("pick", "approve", "edit_draft", "not_now") and request is None:
@@ -122,6 +137,13 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     elif learned and request and request["specialty"]:
         # A new plan or zip changes who fits, so the list she has is out of date.
         reply = UPDATED + "\n" + _search(conn, turn, request, child_id, today)
+    elif learned and any(f.key in ("prior_provider", "moved_from", "diagnosis") for f in ex.facts) \
+            and care_requests.count_requests(conn, turn.family_id) == 0:
+        # She's just given her background. Look into it and offer the next step.
+        family = families.get_family(conn, turn.family_id)
+        known = facts.current_facts(conn, turn.family_id, child_id)
+        reply = research.offer_text(family["parent_name"], kids[0]["first_name"] if len(kids) == 1 else None,
+                                    known, research.prior_provider(conn, known))
     elif learned:
         reply = NOTED
     elif ex.intent == "smalltalk":

@@ -13,9 +13,9 @@ from pydantic import BaseModel, Field
 
 MODEL = "claude-opus-5-5"
 
-Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "edit_draft", "not_now", "smalltalk", "other"]
+Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "edit_draft", "make_checklist", "not_now", "smalltalk", "other"]
 Specialty = Literal["pediatric orthopedics", "pediatric neurology", "pediatric physical therapy", "orthotics"]
-FactKey = Literal["age", "diagnosis", "insurance_plan", "zip"]
+FactKey = Literal["age", "diagnosis", "insurance_plan", "zip", "moved_from", "prior_provider"]
 Criterion = Literal["condition", "insurance", "accepting_new", "wait", "distance", "parent_notes"]
 MustCriterion = Literal["condition", "insurance", "accepting_new"]
 
@@ -77,7 +77,9 @@ required, matters more or less, or doesn't matter.
 - pick: she chooses one of the options Florence showed. Set pick_option to that option's \
 number from the context ("the first one" is 1; a name matches the option with that name) and \
 pick_quote to her words. If you can't tell which option, leave pick_option empty.
-- approve: she says yes to sending the draft that is waiting, or yes to a follow-up Florence offered.
+- approve: she says yes to whatever Florence last offered: sending the draft that is waiting, \
+a follow-up, or starting to look for specialists.
+- make_checklist: she asks for the starter checklist or to-do list Florence offered.
 - edit_draft: a draft is waiting and she wants something added before it goes. Put the words \
 to add in edit_note, copied exactly from her texts, without the "add that" lead-in. If she \
 wants it changed but doesn't say how ("change it", "I don't like it", "hmm not quite"), it is \
@@ -92,7 +94,9 @@ bone doctor is pediatric orthopedics; a brace or AFO fitter is orthotics. If you
 which kind she means, leave it empty. specialty_quote is the words that told you.
 
 facts: things she states about the child or family in this turn. value is the cleaned-up \
-value (zip as five digits, age as a number, the plan's name). Skip anything already on file \
+value (zip as five digits, age as a number, the plan's name). moved_from is the place the \
+family moved from; prior_provider is the name of a doctor or practice the child saw before. \
+Skip anything already on file \
 with the same value. If she corrects a fact on file, report the new value.
 
 preference_changes, what she says in this turn about how to rank the options. One entry per \
