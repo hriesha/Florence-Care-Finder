@@ -29,3 +29,15 @@ Cost: every fact write has to name its source, even in the seed.
 ## 7. Dana can change the ranking
 Suggestions come first, ranked with default weights, with one short question: does sooner or closer matter most, or is anything a must? If she says so, the weights shift. A must is a hard line: a fresh no drops the provider, but unknown or old info keeps it on the list marked "can't confirm" instead of guessing either way. The scores sit behind a dropdown on each suggestion; a tired parent never has to read them.
 Cost: a strict must can come back with nobody confirmed, so Florence has to offer to ask the offices.
+
+## 8. Florence starts, Dana steers
+Once Dana has said where she moved from and who her child saw, Florence looks that doctor up and offers the next step instead of waiting to be asked. Bigger things (the checklist) are built only when she says yes.
+Cost: the lookup only works for doctors in the directory, so Florence has to say when she found nothing.
+
+## 9. Texts are lists she can answer with a number
+Short numbered blocks with space between them, three options at most, details on a linked page. A bare "2" is a full reply.
+Cost: less shown in the thread; the caveats past the first one are a tap away.
+
+## 10. The model reads, it doesn't write
+One model call per turn to classify and extract, with every fact quoted from her words. What Florence says and what goes to an office are templates built from stored facts.
+Cost: replies are stiffer than a model would write.
