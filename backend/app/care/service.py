@@ -16,6 +16,8 @@ from app.store import care_requests, drafts, facts, families, followups, message
 NOTHING_TO_SEND = "There's nothing waiting for your yes right now."
 NOTHING_TO_EDIT = "There's no unsent draft to change. Pick a provider and I'll write one."
 STILL_WAITING = "The draft is still waiting. Say yes to send it, or tell me what to add."
+CHANGE_HOW = ("What would you change? Tell me in your own words and I'll add it, "
+              "or pick a different office from the list.")
 WHICH_ONE = "Which one? Reply with its number on the list or its name."
 PARKED = "Okay, I've set this aside and won't nudge you about it. Text me when you want to pick it back up."
 
@@ -58,10 +60,32 @@ def add_note(conn: psycopg.Connection, request: dict, note: str, message_id) -> 
     family = families.get_family(conn, request["family_id"])
     new = drafts.create_draft(
         conn, request["id"], draft["kind"], draft["to_address"], draft["subject"],
-        wording.with_note(draft["body"], family["parent_name"], note), draft["fact_ids"])
+        wording.with_note(draft["body"], family["parent_name"], note), draft["fact_ids"], made_by="dana")
     care_requests.set_state(conn, request["id"], request["state"] if draft["kind"] == "follow_up" else "drafted",
                             f"draft v{new['version']}: Dana added a note", message_id)
     return f"Added. Here's the new version: {draft_link(request['id'])}\nSend this one?"
+
+
+def revise(conn: psycopg.Connection, request: dict, message_id) -> str:
+    """Dana said "change it" without saying how. Florence gets one go: the same facts, said
+    shorter. If she's had that go already, ask what to change instead of guessing again."""
+    draft = drafts.latest_draft(conn, request["id"])
+    if draft is None or draft["sent_at"] is not None:
+        return NOTHING_TO_EDIT
+    if draft["kind"] != "request" or drafts.florence_already_revised(conn, request["id"], draft["kind"]):
+        return CHANGE_HOW
+    family = families.get_family(conn, request["family_id"])
+    kids = {k["id"]: k["first_name"] for k in families.children(conn, request["family_id"])}
+    text = wording.request_draft(
+        family["parent_name"], kids.get(request["child_id"]), request["specialty"],
+        facts.current_fact_rows(conn, request["family_id"], request["child_id"]), short=True)
+    for note in wording.notes_in(draft["body"], family["parent_name"]):
+        text["body"] = wording.with_note(text["body"], family["parent_name"], note)
+    new = drafts.create_draft(conn, request["id"], "request", draft["to_address"], **text, made_by="florence")
+    care_requests.set_state(conn, request["id"], "drafted",
+                            f"draft v{new['version']}: Florence's shorter version", message_id)
+    return (f"Here's a shorter version that gets to the point faster: {draft_link(request['id'])}\n"
+            "Send this one? If it's still not right, tell me what to change.")
 
 
 def approve(conn: psycopg.Connection, request: dict, message_id, now: datetime) -> str:

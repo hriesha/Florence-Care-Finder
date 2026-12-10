@@ -19,7 +19,6 @@ NOTED = "Got it, I've noted that."
 UPDATED = "Got it, I've updated that and re-checked the list."
 ANYTIME = "Anytime. I'm here when you need me."
 NOTHING_OPEN = "There's nothing open right now. Tell me what you're looking for and I'll start."
-WHAT_TO_ADD = "What would you like me to add?"
 FALLBACK = "I can help find a specialist. What are you looking for?"
 
 
@@ -116,7 +115,8 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     elif ex.intent == "approve":
         reply = care.approve(conn, request, last, now)
     elif ex.intent == "edit_draft":
-        reply = care.add_note(conn, request, ex.edit_note, last) if ex.edit_note else WHAT_TO_ADD
+        reply = (care.add_note(conn, request, ex.edit_note, last) if ex.edit_note
+                 else care.revise(conn, request, last))
     elif ex.intent == "not_now":
         reply = care.park(conn, request, last)
     elif learned and request and request["specialty"]:

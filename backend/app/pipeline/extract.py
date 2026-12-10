@@ -79,7 +79,9 @@ number from the context ("the first one" is 1; a name matches the option with th
 pick_quote to her words. If you can't tell which option, leave pick_option empty.
 - approve: she says yes to sending the draft that is waiting, or yes to a follow-up Florence offered.
 - edit_draft: a draft is waiting and she wants something added before it goes. Put the words \
-to add in edit_note, copied exactly from her texts, without the "add that" lead-in.
+to add in edit_note, copied exactly from her texts, without the "add that" lead-in. If she \
+wants it changed but doesn't say how ("change it", "I don't like it", "hmm not quite"), it is \
+still edit_draft, with edit_note left empty.
 - not_now: she wants to stop or pause.
 - smalltalk: thanks, ok, a greeting; nothing to act on.
 - other: anything else, including a text that only tells Florence a fact.
