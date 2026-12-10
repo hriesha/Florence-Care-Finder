@@ -1,0 +1,52 @@
+"""Care request routes: what the linked pages show, and a way to play the office's reply."""
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from app.care import service
+from app.store import care_requests, drafts, families, followups, providers
+from app.store.db import connect
+
+router = APIRouter()
+
+
+@router.get("/families")
+def list_families() -> list[dict]:
+    with connect() as conn:
+        return families.list_families(conn)
+
+
+@router.get("/care-requests/{request_id}")
+def get_care_request(request_id: uuid.UUID) -> dict:
+    """Everything the shortlist and draft pages need for one request."""
+    with connect() as conn:
+        request = care_requests.get_request(conn, request_id)
+        if request is None:
+            raise HTTPException(404, "no such care request")
+        chosen = request["chosen_provider"]
+        return {
+            "request": request,
+            "shortlist": care_requests.current_shortlist(conn, request_id),
+            "provider": providers.get_provider(conn, chosen) if chosen else None,
+            "draft": drafts.latest_draft(conn, request_id),
+            "outbox": drafts.outbox(conn, request_id),
+            "followups": followups.for_request(conn, request_id),
+            "events": care_requests.events(conn, request_id),
+        }
+
+
+class OfficeReply(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+    outcome: Literal["booked", "declined"] | None = None
+
+
+@router.post("/care-requests/{request_id}/office-reply")
+def office_reply(request_id: uuid.UUID, reply: OfficeReply) -> dict:
+    """Simulated: there's no real inbox, so this stands in for the office answering."""
+    with connect() as conn:
+        told = service.office_replied(conn, request_id, reply.body, reply.outcome)
+        if told is None:
+            raise HTTPException(409, "this request isn't waiting on a reply")
+        return {"told_dana": told}
