@@ -32,9 +32,45 @@ FAMILY = {
 }
 SAM = {"id": fixed_id("child", "sam"), "family_id": FAMILY["id"], "first_name": "Sam"}
 
+# Where the family moved from. Hand-written, so the 40 Seattle rows below don't shift.
+PRIOR_ORTHO = "Emberwillow Pediatric Orthopedics"   # made up; in the directory as a Spokane provider
+SPOKANE = [
+    (PRIOR_ORTHO, "pediatric orthopedics",
+     ["neuromuscular scoliosis", "hip dysplasia"], [DANA_PLAN, "Larkspur Family Plan"]),
+    ("Stonecurlew Child Neurology Clinic", "pediatric neurology",
+     ["cerebral palsy", "spasticity management"], [DANA_PLAN]),
+    ("Fiddlewren Kids PT", "pediatric physical therapy", ["cerebral palsy", "gait training"], None),
+]
+
+
+def spokane_providers() -> list[dict]:
+    rows = []
+    for i, (name, specialty, subs, plans) in enumerate(SPOKANE):
+        slug = name.lower().replace(" ", "-")
+        checked = ANCHOR - timedelta(days=120)
+        rows.append({
+            "id": fixed_id("provider", name), "name": name, "specialty": specialty, "subspecialties": subs,
+            "lat": 47.651 + i * 0.004, "lng": -117.427 - i * 0.004,
+            "address": f"{300 + i * 110} Basalt Way, Spokane, WA 99204",
+            "email": f"frontdesk@{slug}.example.com", "phone": f"+1509555{150 + i:04d}",
+            "accepted_plans": plans, "accepted_plans_verified_at": checked if plans is not None else None,
+            "accepting_new": True, "accepting_new_verified_at": checked,
+            "next_opening_days": None, "next_opening_verified_at": None,
+            "source": SOURCE,
+        })
+    return rows
+
+
+# What Florence says after sign-up: the same words the live app would produce from these facts.
+WELCOME = (
+    "Thanks Dana, I've saved that.\n"
+    f"I looked up {PRIOR_ORTHO}: pediatric orthopedics, with a focus on neuromuscular scoliosis and hip dysplasia.\n"
+    "Should I start looking for a specialist like them near you?\n"
+    "I can also put together a starter checklist for getting Sam set up here; just say checklist."
+)
+
 # Facts need a source, so the profile comes from two texts Dana "sent" when she signed up.
 # The family just moved from Spokane, so she knows no providers in Seattle.
-PRIOR_ORTHO = "Emberwillow Pediatric Orthopedics"   # made up, and not in the provider table
 _SIGNED_UP = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
 _SIGNUP_TURN = fixed_id("turn", "signup")       # already read, so the turn worker leaves these alone
 MESSAGES = {
@@ -64,7 +100,7 @@ MESSAGES = {
         "id": fixed_id("message", "welcome"),
         "family_id": FAMILY["id"],
         "direction": "out",
-        "body": "Thanks Dana, I've saved that. Text me whenever Sam needs a specialist and I'll find options near you.",
+        "body": WELCOME,
         "turn_id": _SIGNUP_TURN,
         "received_at": _SIGNED_UP + timedelta(seconds=50),
     },
@@ -78,7 +114,7 @@ FACTS = [
     ("zip", "98115", "intro", "live in 98115", False),
     ("moved_from", "Spokane", "move", "just moved here from spokane", False),
     ("known_local_providers", "none", "move", "i don't know any doctors in seattle yet", False),
-    ("prior_orthopedist", PRIOR_ORTHO, "move", f"sam's old orthopedist was {PRIOR_ORTHO}", True),
+    ("prior_provider", PRIOR_ORTHO, "move", f"sam's old orthopedist was {PRIOR_ORTHO}", True),
 ]
 
 # Providers ------------------------------------------------------------
@@ -262,7 +298,7 @@ def main() -> None:
                 "source_message_id": message["id"],
                 "source_quote": quote,
             })
-        for p in providers:
+        for p in providers + spokane_providers():
             seeding.upsert_provider(conn, p)
         for note in notes:
             seeding.upsert_provider_note(conn, note)
