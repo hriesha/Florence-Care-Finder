@@ -12,6 +12,7 @@ from app.matching.preferences import DEFAULT_WEIGHTS, Preferences, weights_for
 
 STALE_AFTER = timedelta(days=365)
 UNKNOWN_FIT = 0.4
+MAX_MILES = 60                   # beyond this a provider isn't a local option at all
 WEIGHTS = DEFAULT_WEIGHTS
 
 
@@ -51,6 +52,7 @@ class Match:
     breakdown: list[Part]
     unknowns: list[dict] = field(default_factory=list)
     unconfirmed: list[str] = field(default_factory=list)   # musts we can't confirm either way
+    like_prior: list[str] = field(default_factory=list)    # focus areas shared with the old doctor
 
     def as_dict(self) -> dict:
         """Everything the shortlist page needs to show this pick and its expandable breakdown."""
@@ -61,6 +63,7 @@ class Match:
             "breakdown": [part.as_dict() for part in self.breakdown],
             "unknowns": self.unknowns,
             "unconfirmed": self.unconfirmed,
+            "like_prior": self.like_prior,
         }
 
 
@@ -141,6 +144,14 @@ def _distance(need: Need, p: dict) -> Part:
     fit = 1 if miles <= 3 else 0.8 if miles <= 8 else 0.6 if miles <= 15 else 0.3 if miles <= 30 else 0.1
     return Part("distance", fit, f"About {miles:.0f} miles from {need.zip}" if miles >= 1
                 else f"Under a mile from {need.zip}")
+
+
+def too_far(need: Need, p: dict) -> bool:
+    """Known to be outside the family's area. Unknown location is not too far; it's unknown."""
+    home = ZIP_CENTRES.get(need.zip or "")
+    if home is None or p["lat"] is None or p["lng"] is None:
+        return False
+    return miles_between(home, (p["lat"], p["lng"])) > MAX_MILES
 
 
 def _parent_notes(p: dict) -> Part:

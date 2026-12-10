@@ -4,7 +4,7 @@ from datetime import date
 import psycopg
 
 from app.matching.preferences import ASK, Preferences, must_texts, ranked_for
-from app.matching.score import Match, Need, score
+from app.matching.score import Match, Need, score, too_far
 from app.store.facts import current_facts
 from app.store.providers import providers_by_specialty
 
@@ -19,12 +19,26 @@ def need_from_facts(facts: dict[str, str], specialty: str) -> Need:
     )
 
 
+def shared_focus(prior: dict | None, provider: dict) -> list[str]:
+    """Focus areas a provider has in common with the child's previous doctor."""
+    if not prior or prior.get("specialty") != provider.get("specialty"):
+        return []
+    mine = {s.lower() for s in provider.get("subspecialties") or []}
+    return [s for s in prior.get("subspecialties") or [] if s.lower() in mine]
+
+
 def rank(need: Need, providers: list[dict], today: date, limit: int = 5,
-         prefs: Preferences = Preferences()) -> list[Match]:
-    """Providers that fail a must are left out. Ones that meet every must come first, then ones
-    we can't confirm. Within each: best score, then the one we know more about, then name."""
-    matches = [m for p in providers if p["specialty"] == need.specialty
+         prefs: Preferences = Preferences(), prior: dict | None = None) -> list[Match]:
+    """Providers that fail a must, or sit outside the family's area, are left out. Ones that
+    meet every must come first, then ones we can't confirm. Within each: best score, then the
+    one we know more about, then name. prior is the child's previous doctor, if we found them:
+    it doesn't change the order, it adds what each option has in common with them."""
+    matches = [m for p in providers
+               if p["specialty"] == need.specialty and not too_far(need, p)
+               and (not prior or p.get("id") != prior.get("id"))
                if (m := score(need, p, today, prefs)) is not None]
+    for m in matches:
+        m.like_prior = shared_focus(prior, m.provider)
     matches.sort(key=lambda m: (bool(m.unconfirmed), -m.score, len(m.unknowns), m.provider["name"]))
     return matches[:limit]
 
@@ -88,7 +102,8 @@ def headline(match: Match) -> str:
     return text
 
 
-def thread_text(matches: list[Match], prefs: Preferences = Preferences(), link: str | None = None) -> str:
+def thread_text(matches: list[Match], prefs: Preferences = Preferences(), link: str | None = None,
+                prior: dict | None = None) -> str:
     """What Florence texts back: the top pick, where the rest are, and one short question.
 
     Suggestions come first. Dana only hears about ranking if she wants to change it, and the
@@ -102,6 +117,8 @@ def thread_text(matches: list[Match], prefs: Preferences = Preferences(), link: 
         lines.append(summarize(matches, prefs))
     lead = "Closest I have" if matches[0].unconfirmed else "Top pick"
     lines.append(f"{lead}: {headline(matches[0])}")
+    if prior and matches[0].like_prior:
+        lines.append(f"Like {prior['name']}, they focus on {' and '.join(matches[0].like_prior)}.")
     rest = len(matches) - 1
     if rest and link:
         lines.append(f"{rest} more, with the details on each: {link}")
