@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from app.care import drafts as wording
+from app.care import research
 from app.followups.schedule import nudge_due
 from app.store import care_requests, drafts, facts, families, followups, messages, providers
 
@@ -31,6 +32,12 @@ def _day(dt: datetime, tz: str) -> str:
     return f"{local:%A, %b} {local.day}"
 
 
+def _prior_specialty(conn: psycopg.Connection, request: dict) -> str | None:
+    known = facts.current_facts(conn, request["family_id"], request["child_id"])
+    prior = research.prior_provider(conn, known)
+    return prior["specialty"] if prior else None
+
+
 def pick(conn: psycopg.Connection, request: dict, option: int | None, message_id) -> str:
     """Dana chose an option. Write the request to that office and ask before sending."""
     shortlist = care_requests.current_shortlist(conn, request["id"])
@@ -44,7 +51,8 @@ def pick(conn: psycopg.Connection, request: dict, option: int | None, message_id
     kids = {k["id"]: k["first_name"] for k in families.children(conn, request["family_id"])}
     text = wording.request_draft(
         family["parent_name"], kids.get(request["child_id"]), request["specialty"],
-        facts.current_fact_rows(conn, request["family_id"], request["child_id"]))
+        facts.current_fact_rows(conn, request["family_id"], request["child_id"]),
+        prior_specialty=_prior_specialty(conn, request))
     drafts.create_draft(conn, request["id"], "request", provider["email"], **text)
     care_requests.set_chosen(conn, request["id"], provider["id"])
     care_requests.set_state(conn, request["id"], "drafted", f"Dana picked {provider['name']}", message_id)
@@ -78,7 +86,8 @@ def revise(conn: psycopg.Connection, request: dict, message_id) -> str:
     kids = {k["id"]: k["first_name"] for k in families.children(conn, request["family_id"])}
     text = wording.request_draft(
         family["parent_name"], kids.get(request["child_id"]), request["specialty"],
-        facts.current_fact_rows(conn, request["family_id"], request["child_id"]), short=True)
+        facts.current_fact_rows(conn, request["family_id"], request["child_id"]), short=True,
+        prior_specialty=_prior_specialty(conn, request))
     for note in wording.notes_in(draft["body"], family["parent_name"]):
         text["body"] = wording.with_note(text["body"], family["parent_name"], note)
     new = drafts.create_draft(conn, request["id"], "request", draft["to_address"], **text, made_by="florence")

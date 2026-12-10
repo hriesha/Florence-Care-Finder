@@ -3,7 +3,7 @@ A fact that isn't on file is left out, never filled in."""
 
 
 def request_draft(parent_name: str, child_name: str | None, specialty: str, facts: dict[str, dict],
-                  short: bool = False) -> dict:
+                  short: bool = False, prior_specialty: str | None = None) -> dict:
     """facts: key -> {id, value}. Returns subject, body and the ids of every fact the body uses.
 
     short=True is Florence's second attempt: the same facts, fewer words, the ask up front.
@@ -20,7 +20,8 @@ def request_draft(parent_name: str, child_name: str | None, specialty: str, fact
     child = child_name or "their child"
     age, diagnosis = fact("age"), fact("diagnosis")
     plan, home_zip = fact("insurance_plan"), fact("zip")
-    prior = fact("prior_orthopedist") if specialty == "pediatric orthopedics" else None
+    # Name the old doctor only when they were this kind of specialist.
+    prior = fact("prior_provider") if prior_specialty == specialty else None
     moved_from = fact("moved_from") if prior else None
 
     who = f"{child} (age {age})" if age else child
