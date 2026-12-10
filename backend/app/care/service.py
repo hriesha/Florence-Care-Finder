@@ -11,7 +11,7 @@ import psycopg
 
 from app.care import drafts as wording
 from app.care import research
-from app.followups.schedule import nudge_after, nudge_due
+from app.followups.schedule import nudge_due, nudge_on
 from app.store import care_requests, drafts, facts, families, followups, messages, providers
 
 NOTHING_TO_SEND = "There's nothing waiting for your yes right now."
@@ -123,6 +123,24 @@ def rewrite(conn: psycopg.Connection, request: dict, instruction: str, message_i
             "Send this one? If it's still not right, tell me what to change.")
 
 
+def _next_best(conn: psycopg.Connection, request: dict) -> list[str]:
+    """The best option on her list other than the office she's waiting on: name, why, and a
+    number she can call. Florence doesn't contact them; that would need its own yes."""
+    for row in care_requests.current_shortlist(conn, request["id"]):
+        if row["provider_id"] == request.get("chosen_provider"):
+            continue
+        provider = providers.get_provider(conn, row["provider_id"])
+        good = sorted((p for p in row["breakdown"] if p.get("status") == "known" and p.get("fit", 0) >= 0.8),
+                      key=lambda p: -p.get("max", 0))
+        lines = [provider["name"]]
+        if good:
+            lines.append(good[0]["reason"].split(", last checked")[0])
+        if provider.get("phone"):
+            lines.append(f"Call: {provider['phone']}")
+        return lines
+    return []
+
+
 def office_promised(conn: psycopg.Connection, request: dict, promised: date | None, message_id,
                     now: datetime) -> str:
     """Dana says when the office told her they'd get back. The check-in moves to the morning
@@ -134,15 +152,20 @@ def office_promised(conn: psycopg.Connection, request: dict, promised: date | No
     if any(f["kind"] == "chase_office" for f in followups.for_request(conn, request["id"])):
         return ALREADY_CHASED
     family = families.get_family(conn, request["family_id"])
-    today = now.astimezone(ZoneInfo(family["tz"])).date()
-    due_at, local_date = nudge_after(promised, today, family["tz"])
+    due_at, local_date = nudge_on(promised, now, family["tz"])
     followups.cancel_open(conn, request["id"])
     followups.schedule(conn, request["id"], "nudge_parent", due_at, local_date, family["tz"])
     care_requests.set_state(conn, request["id"], request["state"],
                             f"office promised an answer by {promised}; check-in moved to {local_date}", message_id)
     said = f"{promised:%A, %b} {promised.day}"
-    return (f"Got it, they said by {said}.\n\n"
-            f"If they haven't by then, I'll check in with you {_day(due_at, family['tz'])}.")
+    local = due_at.astimezone(ZoneInfo(family["tz"]))
+    when = f"{local:%A} {'afternoon' if local.hour >= 12 else 'morning'}"
+    blocks = [f"Got it, they said by {said}.", f"I'll check in with you {when} to see if they called."]
+    backup = _next_best(conn, request)
+    if backup:
+        blocks.append("While you wait, your next best option:")
+        blocks.append("\n".join(backup))
+    return "\n\n".join(blocks)
 
 
 def revise(conn: psycopg.Connection, request: dict, message_id) -> str:

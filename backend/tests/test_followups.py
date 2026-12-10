@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.care import drafts as wording
 from app.care import service as care
 from app.followups import worker
-from app.followups.schedule import in_quiet_hours, nudge_after, nudge_due, quiet_ends
+from app.followups.schedule import in_quiet_hours, nudge_due, nudge_on, quiet_ends
 from app.main import app
 from app.pipeline.extract import Extraction
 from app.pipeline.router import NOTHING_OPEN, handle_turn
@@ -327,16 +327,21 @@ def test_asked_to_reword_with_no_writer_falls_back_to_the_shorter_version(conn, 
 BY_FRIDAY = "they said they'd call back by friday"
 
 
-def test_a_day_the_office_promised_moves_the_check_in_to_the_morning_after(conn, family):
+def test_a_day_the_office_promised_moves_the_check_in_to_that_afternoon(conn, family):
     sent_request(conn, family)
     request = care_requests.latest_request(conn, family["id"])
-    reply = turn(conn, family, BY_FRIDAY, Extraction(intent="office_promised", office_promised_by=date(2026, 12, 18),
+    reply = turn(conn, family, BY_FRIDAY, Extraction(intent="office_promised", office_promised_by=date(2026, 12, 11),
                                                      office_promised_quote=BY_FRIDAY), 10)
-    assert reply == "Got it, they said by Friday, Dec 18.\n\nIf they haven't by then, I'll check in with you Monday, Dec 21."
+    blocks = reply.split("\n\n")
+    assert blocks[0] == "Got it, they said by Friday, Dec 11."
+    assert blocks[1] == "I'll check in with you Friday afternoon to see if they called."     # that day, not Monday
+    # And something to do meanwhile: the next office on her list, with a number to call.
+    assert blocks[2] == "While you wait, your next best option:"
+    name, *rest = blocks[3].split("\n")
+    assert name != "Mossgate Children's Bone & Spine" and rest[-1].startswith("Call: +1206555")
     rows = [(f["status"], f["due_local_date"]) for f in followups.for_request(conn, request["id"])]
-    assert rows == [("cancelled", date(2026, 12, 14)), ("pending", date(2026, 12, 21))]   # still exactly one pending
-    conn.commit()
-    assert worker.tick(MONDAY_10AM, request["id"]) == []                                  # the old day passes quietly
+    assert sorted(rows) == [("cancelled", date(2026, 12, 14)), ("pending", date(2026, 12, 11))]   # still one pending
+    assert len(drafts.outbox(conn, request["id"])) == 1                  # naming a backup contacts nobody
 
 
 def test_a_promise_with_no_day_gets_one_question_and_changes_nothing(conn, family):
@@ -357,6 +362,10 @@ def test_a_promised_day_not_in_her_words_or_with_nothing_sent_is_not_acted_on(co
     assert reply == care.NOTHING_OUT
 
 
-def test_a_promised_day_already_past_checks_in_the_next_working_morning():
-    due, day = nudge_after(date(2026, 12, 4), date(2026, 12, 11), "America/Los_Angeles")   # today is a Friday
-    assert day == date(2026, 12, 14) and due == datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+def test_check_in_for_a_promised_day_is_that_afternoon_and_never_in_the_past():
+    tz, utc = "America/Los_Angeles", timezone.utc
+    thursday_10am = datetime(2026, 12, 10, 18, 0, tzinfo=utc)
+    assert nudge_on(date(2026, 12, 11), thursday_10am, tz) == (datetime(2026, 12, 12, 0, 0, tzinfo=utc), date(2026, 12, 11))
+    assert nudge_on(date(2026, 12, 12), thursday_10am, tz)[1] == date(2026, 12, 14)          # Saturday -> Monday
+    friday_5pm = datetime(2026, 12, 12, 1, 0, tzinfo=utc)                                   # the time has gone
+    assert nudge_on(date(2026, 12, 11), friday_5pm, tz) == (datetime(2026, 12, 14, 18, 0, tzinfo=utc), date(2026, 12, 14))

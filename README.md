@@ -155,7 +155,7 @@ Call with the Florence team, then a written plan (architecture, decisions, conve
 | A reworded draft drops or invents a detail | Thrown away if a fact is missing or a new number appears; beyond that, her read-through is the check | Compare sentence by sentence against the facts on file |
 | Worker dies mid follow-up | Claimed first, retried after 5 minutes; a unique key means late, never twice | Alert when a claim goes stale |
 | Office never answers | One check-in, one follow-up if she says yes, then Florence stops | Offer the next office on the list |
-| Office gave a day ("by Friday") | The check-in moves to the morning after it. "Soon" gets one question | Read the day from the office's own reply |
+| Office gave a day ("by Friday") | The check-in moves to that afternoon, and Florence names the next best office to call meanwhile. "Soon" gets one question | Read the day from the office's own reply |
 | Two children in the family | Not handled: Florence doesn't ask which child | Ask once, remember per request |
 | Condition fit | Plain text match; "CP" would not match "cerebral palsy" | A reviewed synonym table |
 | Distance | Straight line from a table of 12 zip codes | A geocoder and drive time |

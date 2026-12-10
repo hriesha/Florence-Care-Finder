@@ -67,7 +67,7 @@ These came from using the app by hand or from the evals, not from planning.
 - The old doctor is named only in a request to the same kind of specialist.
 - Check-in with Dana is 3 days after sending at 10:00 her time. Weekends roll to Monday.
 - No check-in between 21:00 and 08:00. It moves to when quiet hours end.
-- If Dana says when the office promised to get back, the check-in moves to the morning after that day (weekends roll to Monday), replacing the three-day one. No day given gets one question. After the one follow-up has gone, a promised day changes nothing.
+- If Dana says when the office promised to get back, the check-in moves to 4pm on that day (a weekend day rolls to Monday; a time already gone becomes the next working morning), replacing the three-day one. Florence also names the next best option on her list with a phone number, and contacts nobody. No day given gets one question. After the one follow-up has gone, a promised day changes nothing.
 - One follow-up email per request, ever. After that Florence only reports what the office says.
 - "Not now" sets the request aside and cancels pending check-ins.
 - An office "no" puts the request back to the options and offers the next one.
