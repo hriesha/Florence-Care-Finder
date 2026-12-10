@@ -106,10 +106,33 @@ def test_an_edit_makes_a_new_version_and_yes_approves_only_that_one(conn, family
     assert [(o["version"], o["kind"]) for o in drafts.outbox(conn, request["id"])] == [(2, "request")]
 
 
+def test_change_it_gets_one_reworded_version_then_a_question(conn, family):
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    turn(conn, family, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
+    turn(conn, family, "add that he uses a wheelchair",
+         Extraction(intent="edit_draft", edit_note="he uses a wheelchair"), 2)
+    request = care_requests.open_request(conn, family["id"])
+    before = drafts.latest_draft(conn, request["id"])
+
+    reply = turn(conn, family, "change it", Extraction(intent="edit_draft"), 3)
+    assert reply.startswith("Here's a shorter version") and "Send this one?" in reply
+    shorter = drafts.latest_draft(conn, request["id"])
+    assert (shorter["version"], shorter["made_by"], shorter["approved_at"]) == (3, "florence", None)
+    assert len(shorter["body"]) < len(before["body"])
+    assert shorter["fact_ids"] == before["fact_ids"]                    # same facts, nothing new
+    assert "Note from Dana: he uses a wheelchair" in shorter["body"]    # her note survives
+    for line in ("Diagnosis: cerebral palsy with neuromuscular scoliosis", "Insurance: Fernleaf Health PPO"):
+        assert line in shorter["body"]
+
+    assert turn(conn, family, "still no", Extraction(intent="edit_draft"), 4) == care.CHANGE_HOW
+    assert drafts.latest_draft(conn, request["id"])["version"] == 3     # no third guess
+    assert drafts.outbox(conn, request["id"]) == []                     # and nothing was sent
+
+
 def test_an_unclear_text_while_a_draft_waits_sends_nothing(conn, family):
     turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
     turn(conn, family, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
-    assert turn(conn, family, "hmm change it", Extraction(intent="other"), 2) == care.STILL_WAITING
+    assert turn(conn, family, "is it raining there", Extraction(intent="other"), 2) == care.STILL_WAITING
     assert drafts.outbox(conn, care_requests.open_request(conn, family["id"])["id"]) == []
 
 
