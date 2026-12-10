@@ -138,3 +138,20 @@ def events(conn: psycopg.Connection, request_id) -> list[dict]:
             (request_id,),
         )
         return cur.fetchall()
+
+
+def states_by_specialty(conn: psycopg.Connection, family_id) -> dict[str, dict]:
+    """Newest request per specialty: {specialty: {id, state}}. Drives checklist progress."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT ON (specialty) specialty, id, state FROM care_requests
+        WHERE family_id = %s AND specialty IS NOT NULL
+        ORDER BY specialty, created_at DESC
+        """,
+        (family_id,),
+    ).fetchall()
+    return {specialty: {"id": str(rid), "state": state} for specialty, rid, state in rows}
+
+
+def count_requests(conn: psycopg.Connection, family_id) -> int:
+    return conn.execute("SELECT count(*) FROM care_requests WHERE family_id = %s", (family_id,)).fetchone()[0]

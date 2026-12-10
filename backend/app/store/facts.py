@@ -59,3 +59,17 @@ def set_fact(conn: psycopg.Connection, family_id, child_id, key: str, value: str
         (new_id, family_id, child_id, key, value, source_message_id, source_quote),
     )
     return True
+
+
+def fact_sources(conn: psycopg.Connection, family_id, child_id=None) -> list[dict]:
+    """Current facts with the words they came from, for showing Dana what Florence has on file."""
+    rows = conn.execute(
+        """
+        SELECT key, value, source_quote FROM facts
+        WHERE family_id = %s AND superseded_by IS NULL
+          AND (child_id IS NULL OR child_id = %s)
+        ORDER BY created_at, key
+        """,
+        (family_id, child_id),
+    ).fetchall()
+    return [{"key": k, "value": v, "quote": q} for k, v, q in rows]

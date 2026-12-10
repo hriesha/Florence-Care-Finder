@@ -140,7 +140,7 @@ def wipe(conn: psycopg.Connection) -> None:
     """Empty every table but keep the schema, so a demo or eval run can start clean."""
     conn.execute(
         """
-        TRUNCATE followups, outbox, drafts, shortlists, care_request_events, care_requests,
+        TRUNCATE checklists, followups, outbox, drafts, shortlists, care_request_events, care_requests,
                  provider_notes, providers, facts, messages, children, families
         """
     )

@@ -33,3 +33,18 @@ def get_provider(conn: psycopg.Connection, provider_id) -> dict | None:
             (provider_id,),
         )
         return cur.fetchone()
+
+
+def find_by_name(conn: psycopg.Connection, name: str) -> dict | None:
+    """Look a provider up in the directory by name: exact first, then a name containing it."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, name, specialty, subspecialties, address, email, phone, accepted_plans
+            FROM providers
+            WHERE lower(name) = lower(%(n)s) OR name ILIKE '%%' || %(n)s || '%%'
+            ORDER BY (lower(name) = lower(%(n)s)) DESC, name LIMIT 1
+            """,
+            {"n": name.strip()},
+        )
+        return cur.fetchone()
