@@ -1,7 +1,8 @@
 // The thread: poll for messages, render bubbles, send texts.
 const threadEl = document.getElementById("thread");
 const LINK = /https?:\/\/\S+/g;
-const LINK_LABELS = [["shortlist.html", "See the options"], ["draft.html", "Read the message"]];
+const LINK_LABELS = [["shortlist.html", "See the options"], ["draft.html", "Read the message"],
+  ["checklist.html", "Open the checklist"]];
 let family = null;
 let shown = "";
 let request = null;
