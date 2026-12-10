@@ -1,9 +1,9 @@
 {
-  "checks": "Asked to book with no office named, Florence offers the top pick or the list; 'top pick' then drafts it.",
+  "checks": "Asked to book with no office named, Florence offers the top pick or the list; a bare '1' then drafts it.",
   "steps": [
     {"say": "find a doc", "expect": {"state": "shortlisted"}},
     {"say": "take appointmen", "expect": {"state": "shortlisted", "outbox": 0,
-      "reply_has": ["Should I go with my top pick, Mossgate", "choose from the list"]}},
-    {"say": "top pick is fine", "expect": {"state": "drafted", "outbox": 0, "reply_has": ["Mossgate"]}}
+      "reply_has": ["Which one?", "1. Mossgate", "(my top pick)"]}},
+    {"say": "1", "expect": {"state": "drafted", "outbox": 0, "reply_has": ["Mossgate"]}}
   ]
 }

@@ -1,0 +1,35 @@
+{
+  "checks": "A bare number is read against Florence's last numbered list: 2 after the welcome is the checklist, 1 is the search, 2 after options is the second option.",
+  "steps": [
+    {
+      "say": "2",
+      "expect": {
+        "checklist": true,
+        "reply_has": [
+          "starter checklist"
+        ],
+        "state": null
+      }
+    },
+    {
+      "say": "find a doc",
+      "expect": {
+        "state": "shortlisted",
+        "reply_has": [
+          "Top picks",
+          "\n\n2. "
+        ]
+      }
+    },
+    {
+      "say": "2",
+      "expect": {
+        "state": "drafted",
+        "outbox": 0,
+        "reply_lacks": [
+          "Mossgate"
+        ]
+      }
+    }
+  ]
+}

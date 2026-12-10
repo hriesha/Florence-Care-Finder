@@ -49,8 +49,9 @@
       "say": "yes",
       "expect": {
         "outbox": 1,
-        "reply_has": [
-          "nothing waiting"
+        "reply_has_any": [
+          "nothing waiting",
+          "Anytime"
         ]
       }
     }

@@ -88,6 +88,7 @@ def new_family(profile: str) -> dict:
             sent = datetime.now(timezone.utc) - timedelta(days=1)
             ids = {name: messages.add_message(conn, fid, "in", m["body"], turn_id=turn_id, received_at=sent)
                    for name, m in seed.MESSAGES.items() if m["direction"] == "in"}
+            messages.add_message(conn, fid, "out", seed.WELCOME, turn_id=turn_id, received_at=sent)
             for key, value, source, quote, about_sam in seed.FACTS:
                 facts.set_fact(conn, fid, cid if about_sam else None, key, value, ids[source], quote)
     return {"id": fid, "child_id": cid}
