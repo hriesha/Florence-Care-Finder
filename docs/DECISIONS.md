@@ -27,5 +27,5 @@ Facts carry a source so EHR data (FHIR) can land in the same table later, marked
 Cost: every fact write has to name its source, even in the seed.
 
 ## 7. Dana can change the ranking
-Florence tells Dana how it weighs things and she can say what matters more, less or not at all; the weights shift. A must is a hard line: a fresh no drops the provider, but unknown or old info keeps it on the list marked "can't confirm" instead of guessing either way.
+Suggestions come first, ranked with default weights, with one short question: does sooner or closer matter most, or is anything a must? If she says so, the weights shift. A must is a hard line: a fresh no drops the provider, but unknown or old info keeps it on the list marked "can't confirm" instead of guessing either way. The scores sit behind a dropdown on each suggestion; a tired parent never has to read them.
 Cost: a strict must can come back with nobody confirmed, so Florence has to offer to ask the offices.
