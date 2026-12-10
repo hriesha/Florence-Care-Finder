@@ -140,8 +140,13 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     elif ex.intent == "approve":
         reply = care.approve(conn, request, last, now)
     elif ex.intent == "edit_draft":
-        reply = (care.add_note(conn, request, ex.edit_note, last) if ex.edit_note
-                 else care.revise(conn, request, last))
+        write = getattr(extract, "rewrite", None)
+        if ex.edit_note:
+            reply = care.add_note(conn, request, ex.edit_note, last)
+        elif ex.rewrite_request and write:
+            reply = care.rewrite(conn, request, ex.rewrite_request, last, write)
+        else:
+            reply = care.revise(conn, request, last)
     elif ex.intent == "not_now":
         reply = care.park(conn, request, last)
     elif learned and request and request["specialty"]:

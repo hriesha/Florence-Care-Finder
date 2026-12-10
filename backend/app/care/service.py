@@ -17,6 +17,8 @@ from app.store import care_requests, drafts, facts, families, followups, message
 NOTHING_TO_SEND = "There's nothing waiting for your yes right now."
 NOTHING_TO_EDIT = "There's no unsent draft to change. Pick a provider and I'll write one."
 STILL_WAITING = "The draft is still waiting. Say yes to send it, or tell me what to add."
+CANT_REWRITE = ("I couldn't reword it that way without changing the details, so I've left it as it was.\n\n"
+                "Tell me what to add or take out and I'll do that.")
 CHANGE_HOW = ("What would you change? Tell me in your own words and I'll add it, "
               "or pick a different office from the list.")
 WHICH_ONE = "Which one? Reply with its number on the list or its name."
@@ -90,6 +92,32 @@ def add_note(conn: psycopg.Connection, request: dict, note: str, message_id) -> 
     care_requests.set_state(conn, request["id"], request["state"] if draft["kind"] == "follow_up" else "drafted",
                             f"draft v{new['version']}: Dana added a note", message_id)
     return f"Added. Here's the new version:\n{draft_link(request['id'])}\n\nSend this one?"
+
+
+def rewrite(conn: psycopg.Connection, request: dict, instruction: str, message_id, write) -> str:
+    """Dana said how the draft should read ("send it as though I wrote it"). The model rewords
+    it; the result is only kept if every fact survived and no new number appeared. It is a
+    new version, so it still needs her yes."""
+    draft = drafts.latest_draft(conn, request["id"])
+    if draft is None or draft["sent_at"] is not None:
+        return NOTHING_TO_EDIT
+    if draft["kind"] != "request":
+        return CHANGE_HOW
+    family = families.get_family(conn, request["family_id"])
+    rows = facts.current_fact_rows(conn, request["family_id"], request["child_id"])
+    values = {key: row["value"] for key, row in rows.items()}
+    body = write(draft["body"], instruction, family["parent_name"], values)
+    problems = wording.facts_kept(body, draft["body"], list(values.values()), allowed=instruction)
+    if problems:
+        care_requests.set_state(conn, request["id"], "drafted",
+                                "reworded draft thrown away: " + ", ".join(problems), message_id)
+        return CANT_REWRITE
+    new = drafts.create_draft(conn, request["id"], "request", draft["to_address"], draft["subject"],
+                              body, draft["fact_ids"], made_by="florence")
+    care_requests.set_state(conn, request["id"], "drafted",
+                            f"draft v{new['version']}: reworded as Dana asked", message_id)
+    return (f"Done. Here's the new version:\n{draft_link(request['id'])}\n\n"
+            "Send this one? If it's still not right, tell me what to change.")
 
 
 def revise(conn: psycopg.Connection, request: dict, message_id) -> str:

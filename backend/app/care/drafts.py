@@ -1,5 +1,7 @@
 """Wording for what Florence sends to an office. Built only from facts on file, each one cited.
 A fact that isn't on file is left out, never filled in."""
+import re
+
 
 
 def request_draft(parent_name: str, child_name: str | None, specialty: str, facts: dict[str, dict],
@@ -61,11 +63,28 @@ def notes_in(body: str, parent_name: str) -> list[str]:
     return [line[len(lead):] for line in body.split("\n") if line.startswith(lead)]
 
 
+def facts_kept(new_body: str, old_body: str, fact_values: list[str], allowed: str = "") -> list[str]:
+    """Check a reworded draft against the one it came from. Returns what's wrong, empty if nothing:
+    a fact that went missing, or a number that wasn't in the old draft or in her instruction."""
+    problems = []
+    low = new_body.lower()
+    for value in fact_values:
+        if value.lower() in old_body.lower() and value.lower() not in low:
+            problems.append(f"dropped {value!r}")
+    known_numbers = set(re.findall(r"\d+", old_body + " " + allowed))
+    for number in re.findall(r"\d+", new_body):
+        if number not in known_numbers:
+            problems.append(f"new number {number}")
+    return problems
+
+
 def follow_up_draft(original: dict, sent_on: str) -> dict:
+    # Signed the way the request was, so a request Dana sent as herself isn't chased by "Florence".
+    signed = [line for line in original["body"].split("\n") if line.strip()][-1]
     return {
         "subject": f"Following up: {original['subject']}",
         "body": (f"Hello,\n\nFollowing up on the request below, sent {sent_on}. "
                  "Could you let us know if you're able to see this patient?\n\n"
-                 f"Thank you,\nFlorence\n\n----- Original request -----\n{original['body']}"),
+                 f"Thank you,\n{signed}\n\n----- Original request -----\n{original['body']}"),
         "fact_ids": list(original["fact_ids"]),
     }

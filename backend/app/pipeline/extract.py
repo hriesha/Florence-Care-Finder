@@ -49,6 +49,9 @@ class Extraction(BaseModel):
     pick_quote: str | None = Field(None, description="The exact words where she chose it.")
     unclear_fact: FactKey | None = Field(
         None, description="A fact she tried to give whose value can't be right as typed, e.g. a zip that isn't five digits.")
+    rewrite_request: str | None = Field(
+        None, description="Her exact words asking to change how the waiting draft reads (who it is "
+                          "from, voice, tone, length, wording), as opposed to a detail to add.")
     edit_note: str | None = Field(
         None, description="For edit_draft: her exact words to add to the draft, copied from the texts.")
     preference_unclear: bool = False
@@ -90,7 +93,10 @@ a follow-up, or starting to look for specialists.
 - edit_draft: a draft is waiting and she wants something added before it goes. Put the words \
 to add in edit_note, copied exactly from her texts, without the "add that" lead-in. If she \
 wants it changed but doesn't say how ("change it", "I don't like it", "hmm not quite"), it is \
-still edit_draft, with edit_note left empty.
+still edit_draft, with edit_note left empty. If she says how it should read instead of what \
+to add ("send it as though I wrote it", "not from an assistant", "make it warmer", "less \
+formal", "sound more like me"), it is edit_draft with her words copied exactly into \
+rewrite_request and edit_note left empty.
 - not_now: she wants to stop or pause.
 - smalltalk: thanks, ok, a greeting; nothing to act on.
 - other: anything else, including a text that only tells Florence a fact.
@@ -134,6 +140,27 @@ class ExtractionFailed(Exception):
     """Claude declined or returned nothing usable."""
 
 
+REWRITE_SYSTEM = """\
+You reword an email that a parent is about to send to a doctor's office asking for a new \
+patient appointment for their child. She has read the current draft and told you how she \
+wants it changed. Do what she asked, and only that.
+
+If she wants it to come from her, write it in the first person as the parent, sign it with \
+her first name alone, and do not mention an assistant or Florence anywhere. Write the way a \
+real parent writes to a front desk: plain, warm, direct, a person asking for help for her \
+kid. Not corporate, not a form letter. Do not make it shorter unless she asked for shorter.
+
+Rules that do not bend:
+- Use only what is in the current draft and in <facts>. Do not add symptoms, history, dates, \
+urgency, feelings about events, or anything else she has not told us.
+- Keep every fact that is in the current draft, with names, plan names and numbers spelled \
+exactly as they are there. Keep any note she added, in her words.
+- Keep the asks: their next new patient opening, whether they take the plan, and what they \
+need from the family.
+
+Reply with the email body only: no subject line, no commentary, plain text."""
+
+
 class ClaudeExtractor:
     def __init__(self, client: anthropic.Anthropic | None = None) -> None:
         self.client = client or anthropic.Anthropic()
@@ -158,6 +185,31 @@ class ClaudeExtractor:
         if response.stop_reason == "refusal" or response.parsed_output is None:
             raise ExtractionFailed(response.stop_reason)
         return response.parsed_output
+
+
+    def rewrite(self, body: str, instruction: str, parent_name: str, facts: dict[str, str]) -> str:
+        """Reword a waiting draft the way she asked. The caller checks the result before it's kept."""
+        response = self.client.beta.messages.create(
+            model=MODEL,
+            max_tokens=4000,
+            system=REWRITE_SYSTEM,
+            messages=[{
+                "role": "user",
+                "content": (
+                    f"<parent_first_name>{parent_name}</parent_first_name>\n\n"
+                    f"<facts>\n{json.dumps(facts, indent=1)}\n</facts>\n\n"
+                    f"<current_draft>\n{body}\n</current_draft>\n\n"
+                    f"<her_instruction>\n{instruction}\n</her_instruction>"
+                ),
+            }],
+            output_config={"effort": "low"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        )
+        text = "".join(block.text for block in response.content if block.type == "text").strip()
+        if response.stop_reason == "refusal" or not text:
+            raise ExtractionFailed(response.stop_reason)
+        return text
 
 
 def _norm(s: str) -> str:
@@ -196,8 +248,13 @@ def verify(ex: Extraction, text: str) -> tuple[Extraction, list[str]]:
     if edit_note is not None and not quoted(edit_note, text):
         dropped.append("edit note")
         edit_note = None
+    rewrite_request = ex.rewrite_request
+    if rewrite_request is not None and not quoted(rewrite_request, text):
+        dropped.append("rewrite request")
+        rewrite_request = None
     clean = ex.model_copy(update={
         "pick_option": pick_option, "pick_quote": pick_quote, "edit_note": edit_note,
+        "rewrite_request": rewrite_request,
         "facts": facts, "specialty": specialty, "specialty_quote": specialty_quote,
         "preference_changes": changes,
     })

@@ -267,3 +267,56 @@ def test_care_request_page_data(conn, family):
     assert [e["to_state"] for e in data["events"]] == [
         "searching", "shortlisted", "drafted", "approved", "sent", "awaiting_reply"]
     assert any(f["parent_name"] == "Dana" for f in client.get("/families").json())
+
+
+# Rewording a draft the way she asks ---------------------------------------------
+
+AS_HER = "send it as though i wrote it"
+
+
+def drafted(conn, family, write):
+    """A draft waiting for Dana's yes, and an extractor that can reword it with `write`."""
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    turn(conn, family, "first one", Extraction(intent="pick", pick_option=1, pick_quote="first one"), 1)
+    extract = scripted(Extraction(intent="edit_draft", rewrite_request=AS_HER))
+    extract.rewrite = write
+    return handle_turn(conn, say(conn, family, f"no {AS_HER}", at=T0 + timedelta(minutes=2)), extract, TODAY)
+
+
+def test_send_it_as_me_is_reworded_not_shortened_and_still_needs_a_yes(conn, family):
+    def write(body, instruction, parent, facts):
+        assert instruction == AS_HER and parent == "Dana" and "assistant" in body
+        return ("Hi,\n\nI'm Dana, and I'm looking for a new patient appointment in pediatric orthopedics "
+                "for my son Sam. He has cerebral palsy with neuromuscular scoliosis. We have "
+                "Fernleaf Health PPO and live in 98115.\n\nCould you tell me your next opening, whether "
+                "you take our plan, and what you need from us?\n\nThank you,\nDana")
+
+    reply = drafted(conn, family, write)
+    assert reply.startswith("Done. Here's the new version:")
+    request = care_requests.open_request(conn, family["id"])
+    draft = drafts.latest_draft(conn, request["id"])
+    assert draft["version"] == 2 and draft["body"].endswith("Thank you,\nDana") and "assistant" not in draft["body"]
+    assert drafts.outbox(conn, request["id"]) == []             # reworded, not sent
+    turn(conn, family, "yes", Extraction(intent="approve"), 3)
+    assert len(drafts.outbox(conn, request["id"])) == 1
+    sent = drafts.latest_draft(conn, request["id"])
+    assert sent["version"] == 2 and sent["sent_at"] is not None      # her version is the one that went
+
+
+def test_a_rewording_that_drops_or_invents_a_detail_is_thrown_away(conn, family):
+    for bad in ("Hi, I need an appointment for Sam, who is 7.\n\nDana",          # lost diagnosis, plan, zip
+                None):
+        def write(body, instruction, parent, facts, bad=bad):
+            return bad or body.replace("Hello,", "Hello, Sam has been in pain for 3 weeks.")
+        reply = drafted(conn, family, write)
+        assert reply == care.CANT_REWRITE
+        request = care_requests.open_request(conn, family["id"])
+        assert drafts.latest_draft(conn, request["id"])["version"] == 1      # the draft she read is untouched
+        care_requests.set_state(conn, request["id"], "closed", "test done")
+
+
+def test_asked_to_reword_with_no_writer_falls_back_to_the_shorter_version(conn, family):
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
+    turn(conn, family, "first one", Extraction(intent="pick", pick_option=1, pick_quote="first one"), 1)
+    reply = turn(conn, family, f"no {AS_HER}", Extraction(intent="edit_draft", rewrite_request=AS_HER), 2)
+    assert "shorter version" in reply
