@@ -15,3 +15,33 @@ def current_facts(conn: psycopg.Connection, family_id, child_id=None) -> dict[st
         (family_id, child_id),
     ).fetchall()
     return dict(rows)
+
+
+def set_fact(conn: psycopg.Connection, family_id, child_id, key: str, value: str,
+             source_message_id, source_quote: str) -> bool:
+    """Record a fact with where it came from. Returns False if we already knew exactly this.
+
+    A changed value never overwrites: the old row is pointed at the new one and kept.
+    """
+    old = conn.execute(
+        """
+        SELECT id, value FROM facts
+        WHERE family_id = %s AND key = %s AND superseded_by IS NULL
+          AND child_id IS NOT DISTINCT FROM %s
+        FOR UPDATE
+        """,
+        (family_id, key, child_id),
+    ).fetchone()
+    if old and old[1] == value:
+        return False
+    new_id = conn.execute("SELECT gen_random_uuid()").fetchone()[0]
+    if old:
+        conn.execute("UPDATE facts SET superseded_by = %s WHERE id = %s", (new_id, old[0]))
+    conn.execute(
+        """
+        INSERT INTO facts (id, family_id, child_id, key, value, source_message_id, source_quote)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (new_id, family_id, child_id, key, value, source_message_id, source_quote),
+    )
+    return True
