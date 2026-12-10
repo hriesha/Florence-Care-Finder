@@ -28,4 +28,4 @@ test:
 	cd backend && .venv/bin/pytest -q
 
 eval:
-	cd backend && .venv/bin/python ../evals/run.py
+	cd backend && .venv/bin/python ../evals/run.py $(ARGS)
