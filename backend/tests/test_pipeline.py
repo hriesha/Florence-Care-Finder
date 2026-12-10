@@ -105,7 +105,7 @@ def test_find_care_ranks_saves_the_shortlist_and_replies_in_the_thread(conn, fam
     assert reply.startswith("Top pick: Mossgate Children's Bone & Spine.")
     request = care_requests.open_request(conn, family["id"])
     assert request["state"] == "shortlisted" and request["specialty"] == "pediatric orthopedics"
-    assert f"/shortlist/{request['id']}" in reply
+    assert f"/shortlist.html?r={request['id']}" in reply
     shortlist = care_requests.current_shortlist(conn, request["id"])
     assert [row["rank"] for row in shortlist] == [1, 2, 3, 4, 5]
     assert shortlist[0]["breakdown"][0]["reason"]

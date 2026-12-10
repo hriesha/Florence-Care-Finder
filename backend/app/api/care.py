@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.care import service
+from app.followups import worker as followup_worker
 from app.store import care_requests, drafts, families, followups, providers
 from app.store.db import connect
 
@@ -16,6 +17,12 @@ router = APIRouter()
 def list_families() -> list[dict]:
     with connect() as conn:
         return families.list_families(conn)
+
+
+@router.get("/families/{family_id}/care-request")
+def latest_care_request(family_id: uuid.UUID) -> dict | None:
+    with connect() as conn:
+        return care_requests.latest_request(conn, family_id)
 
 
 @router.get("/care-requests/{request_id}")
@@ -50,3 +57,13 @@ def office_reply(request_id: uuid.UUID, reply: OfficeReply) -> dict:
         if told is None:
             raise HTTPException(409, "this request isn't waiting on a reply")
         return {"told_dana": told}
+
+
+@router.post("/care-requests/{request_id}/skip-to-check-in")
+def skip_to_check_in(request_id: uuid.UUID) -> dict:
+    """Demo only: run the follow-up worker as if the clock had reached this request's check-in."""
+    with connect() as conn:
+        pending = [f for f in followups.for_request(conn, request_id) if f["status"] == "pending"]
+    if not pending:
+        raise HTTPException(409, "no check-in is scheduled for this request")
+    return {"ran_at": pending[0]["due_at"], "results": followup_worker.tick(pending[0]["due_at"])}

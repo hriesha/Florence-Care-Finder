@@ -41,6 +41,17 @@ def open_request(conn: psycopg.Connection, family_id) -> dict | None:
         return cur.fetchone()
 
 
+def latest_request(conn: psycopg.Connection, family_id) -> dict | None:
+    """The family's newest request in any state, for the demo panel."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT id, state, specialty FROM care_requests WHERE family_id = %s "
+            "ORDER BY created_at DESC, id LIMIT 1",
+            (family_id,),
+        )
+        return cur.fetchone()
+
+
 def set_search(conn: psycopg.Connection, request_id, specialty: str | None, preferences: dict) -> None:
     conn.execute(
         "UPDATE care_requests SET specialty = %s, preferences = %s, updated_at = now() WHERE id = %s",

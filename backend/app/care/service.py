@@ -23,7 +23,7 @@ PARKED = "Okay, I've set this aside and won't nudge you about it. Text me when y
 
 
 def draft_link(request_id) -> str:
-    return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/draft/{request_id}"
+    return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/draft.html?r={request_id}"
 
 
 def _day(dt: datetime, tz: str) -> str:

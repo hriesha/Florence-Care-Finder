@@ -23,7 +23,7 @@ FALLBACK = "I can help find a specialist. What are you looking for?"
 
 
 def shortlist_link(request_id) -> str:
-    return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist/{request_id}"
+    return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist.html?r={request_id}"
 
 
 def _context(conn, known: dict, request: dict | None) -> dict:
