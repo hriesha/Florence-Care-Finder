@@ -1,5 +1,5 @@
 // Draft page: exactly what will be sent, whether it has gone, and what has happened so far.
-const MADE_BY = { template: "", dana: " · includes your note", florence: " · my shorter version" };
+const MADE_BY = { template: "", dana: " · includes your note", florence: " · reworded by Florence" };
 
 (async () => {
   const page = document.getElementById("page");
