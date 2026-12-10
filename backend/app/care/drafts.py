@@ -2,8 +2,12 @@
 A fact that isn't on file is left out, never filled in."""
 
 
-def request_draft(parent_name: str, child_name: str | None, specialty: str, facts: dict[str, dict]) -> dict:
-    """facts: key -> {id, value}. Returns subject, body and the ids of every fact the body uses."""
+def request_draft(parent_name: str, child_name: str | None, specialty: str, facts: dict[str, dict],
+                  short: bool = False) -> dict:
+    """facts: key -> {id, value}. Returns subject, body and the ids of every fact the body uses.
+
+    short=True is Florence's second attempt: the same facts, fewer words, the ask up front.
+    """
     used = []
 
     def fact(key: str) -> str | None:
@@ -20,13 +24,17 @@ def request_draft(parent_name: str, child_name: str | None, specialty: str, fact
     moved_from = fact("moved_from") if prior else None
 
     who = f"{child} (age {age})" if age else child
-    lines = [
-        "Hello,",
-        "",
-        f"I'm Florence, an assistant writing on behalf of {parent_name}, parent of {who}. "
-        f"The family is looking for a new patient appointment in {specialty}.",
-        "",
-    ]
+    if short:
+        opening = f"Do you have a new patient opening in {specialty} for {who}?"
+        closing = "Please reply with your next opening and anything you need from the family."
+        sign_off = f"Florence, an assistant writing for {parent_name}"
+    else:
+        opening = (f"I'm Florence, an assistant writing on behalf of {parent_name}, parent of {who}. "
+                   f"The family is looking for a new patient appointment in {specialty}.")
+        closing = ("Could you tell us your next new patient opening, whether you take this plan, and "
+                   "anything you need from the family beforehand?")
+        sign_off = f"Florence, for {parent_name}"
+    lines = ["Hello,", "", opening, ""]
     if diagnosis:
         lines.append(f"Diagnosis: {diagnosis}")
     if plan:
@@ -35,14 +43,7 @@ def request_draft(parent_name: str, child_name: str | None, specialty: str, fact
         lines.append(f"Home zip: {home_zip}")
     if prior:
         lines.append(f"Previously seen by: {prior}" + (f" ({moved_from})" if moved_from else ""))
-    lines += [
-        "",
-        "Could you tell us your next new patient opening, whether you take this plan, and "
-        "anything you need from the family beforehand?",
-        "",
-        "Thank you,",
-        f"Florence, for {parent_name}",
-    ]
+    lines += ["", closing, "", "Thank you,", sign_off]
     subject = f"New patient request: {child}" + (f", age {age}" if age else "")
     return {"subject": subject, "body": "\n".join(lines), "fact_ids": used}
 
@@ -51,6 +52,12 @@ def with_note(body: str, parent_name: str, note: str) -> str:
     """Add Dana's own words to a draft, above the sign-off, marked as hers."""
     head, sep, tail = body.rpartition("\n\nThank you,")
     return f"{head}\n\nNote from {parent_name}: {note.strip()}{sep}{tail}"
+
+
+def notes_in(body: str, parent_name: str) -> list[str]:
+    """Dana's own notes already in a draft, so a reworded version keeps them."""
+    lead = f"Note from {parent_name}: "
+    return [line[len(lead):] for line in body.split("\n") if line.startswith(lead)]
 
 
 def follow_up_draft(original: dict, sent_on: str) -> dict:
