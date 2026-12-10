@@ -277,3 +277,16 @@ def test_worker_apologises_once_when_extraction_fails(conn, no_other_bursts, fam
         thread = messages.thread(c, family["id"])
         assert thread[-1]["body"] == worker.SORRY
         assert care_requests.open_request(c, family["id"]) is None             # nothing half-done
+
+
+def test_a_missing_key_gets_a_plain_setup_message_not_a_vague_apology(conn, family, no_other_bursts):
+    messages.add_message(conn, family["id"], "in", "need a doc", received_at=T0)
+    conn.commit()
+
+    def no_key(text, context):
+        raise worker.MissingKey()
+    assert worker.tick(no_key, now=T0 + timedelta(seconds=9), quiet=4) == 1
+    with connect() as c:
+        assert messages.thread(c, family["id"])[-1]["body"] == worker.NO_KEY
+    assert worker.setup_problem == "ANTHROPIC_API_KEY isn't set"
+    worker.setup_problem = None

@@ -18,6 +18,31 @@ def quiet_seconds() -> float:
     return float(os.environ.get("BURST_QUIET_SECONDS", "4"))
 
 
+NO_KEY = ("Setup problem, not a Florence reply: ANTHROPIC_API_KEY isn't set, so I can't read texts.\n\n"
+          "Stop the app, start it again with your key, and resend.")
+BAD_KEY = ("Setup problem, not a Florence reply: the Anthropic API turned the request down ({why}).\n\n"
+           "Check the key and its credit, restart, and resend.")
+setup_problem: str | None = None        # the last setup failure, shown on the web page
+
+
+class MissingKey(Exception):
+    pass
+
+
+def _apology(error: Exception) -> str:
+    """Say plainly when the failure is the setup (no key, bad key, no credit), not Florence."""
+    global setup_problem
+    import anthropic
+    if isinstance(error, MissingKey):
+        setup_problem = "ANTHROPIC_API_KEY isn't set"
+        return NO_KEY
+    if isinstance(error, anthropic.APIStatusError) and error.status_code in (400, 401, 403):
+        why = {401: "key not accepted", 403: "key not allowed"}.get(error.status_code, "check the key's credit")
+        setup_problem = f"Anthropic API: {why}"
+        return BAD_KEY.format(why=why)
+    return SORRY
+
+
 def tick(extract: Extractor, now: datetime | None = None, quiet: float | None = None,
          only_family=None) -> int:
     """Answer every burst that's ready (or just one family's). Returns how many turns were handled."""
@@ -38,8 +63,10 @@ def tick(extract: Extractor, now: datetime | None = None, quiet: float | None = 
             try:
                 with conn.transaction():              # savepoint: a failure keeps the claim, drops the rest
                     handle_turn(conn, turn, extract, today, now)
-            except Exception:
+                global setup_problem
+                setup_problem = None
+            except Exception as error:
                 log.exception("turn %s failed", turn.id)
-                messages.add_message(conn, family_id, "out", SORRY, turn_id=turn.id)
+                messages.add_message(conn, family_id, "out", _apology(error), turn_id=turn.id)
             handled += 1
     return handled

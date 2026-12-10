@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -18,10 +19,17 @@ _extractor = None
 def _tick() -> None:
     global _extractor
     if _extractor is None:
-        from app.pipeline.extract import ClaudeExtractor
-        _extractor = ClaudeExtractor()      # without credentials each turn fails and gets the apology reply
+        if os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            from app.pipeline.extract import ClaudeExtractor
+            _extractor = ClaudeExtractor()
+        else:
+            _extractor = _no_key                # every turn gets a plain "the key isn't set" reply
     worker.tick(_extractor)
     followup_worker.tick()
+
+
+def _no_key(text, context):
+    raise worker.MissingKey()
 
 
 async def _run_worker() -> None:
@@ -35,6 +43,10 @@ async def _run_worker() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        print("\n*** ANTHROPIC_API_KEY is not set. The pages will load, but Florence can't read texts. ***\n"
+              "*** Start again with:  ANTHROPIC_API_KEY=sk-ant-... docker compose up              ***\n", flush=True)
+        worker.setup_problem = "ANTHROPIC_API_KEY isn't set"
     task = asyncio.create_task(_run_worker())
     yield
     task.cancel()
@@ -55,4 +67,4 @@ app.include_router(care.router)
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True}
+    return {"ok": True, "setup_problem": worker.setup_problem}

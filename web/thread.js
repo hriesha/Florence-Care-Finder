@@ -52,6 +52,10 @@ async function refresh() {
     request = await api(`/families/${family.id}/care-request`);
     document.getElementById("state").textContent = request
       ? `Current request: ${STATE_WORDS[request.state] || request.state}` : "No request yet.";
+    const health = await api("/health");
+    const warn = document.getElementById("setup");
+    warn.hidden = !health.setup_problem;
+    warn.textContent = health.setup_problem ? `Setup problem: ${health.setup_problem}. Florence can't reply until it's fixed.` : "";
     const waiting = request && request.state === "awaiting_reply";
     for (const id of ["booked", "declined", "skip"]) document.getElementById(id).disabled = !waiting;
   } catch (error) {
