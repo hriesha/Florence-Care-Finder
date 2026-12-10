@@ -47,6 +47,8 @@ class Extraction(BaseModel):
     pick_option: int | None = Field(
         None, description="The number, from the options in the context, of the provider she chose.")
     pick_quote: str | None = Field(None, description="The exact words where she chose it.")
+    unclear_fact: FactKey | None = Field(
+        None, description="A fact she tried to give whose value can't be right as typed, e.g. a zip that isn't five digits.")
     edit_note: str | None = Field(
         None, description="For edit_draft: her exact words to add to the draft, copied from the texts.")
     preference_unclear: bool = False
@@ -96,6 +98,10 @@ which kind she means, leave it empty. specialty_quote is the words that told you
 facts: things she states about the child or family in this turn. value is the cleaned-up \
 value (zip as five digits, age as a number, the plan's name). moved_from is the place the \
 family moved from; prior_provider is the name of a doctor or practice the child saw before. \
+For insurance_plan, the context lists the plan names Florence knows: if hers is clearly one \
+of them misspelled, use that name; if it isn't clearly one of them, keep the name as she \
+wrote it. If she gives a value that can't be right as typed (a zip that isn't five digits), \
+don't store it and don't repair it: set unclear_fact to that fact's key. \
 Skip anything already on file \
 with the same value. If she corrects a fact on file, report the new value.
 

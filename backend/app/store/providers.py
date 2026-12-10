@@ -48,3 +48,12 @@ def find_by_name(conn: psycopg.Connection, name: str) -> dict | None:
             {"n": name.strip()},
         )
         return cur.fetchone()
+
+
+def known_plans(conn: psycopg.Connection) -> list[str]:
+    """Every plan name any provider lists, so a misspelled plan can be matched to a real one."""
+    rows = conn.execute(
+        "SELECT DISTINCT unnest(accepted_plans) AS plan FROM providers "
+        "WHERE accepted_plans IS NOT NULL ORDER BY plan"
+    ).fetchall()
+    return [r[0] for r in rows]
