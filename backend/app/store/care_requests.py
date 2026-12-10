@@ -18,8 +18,8 @@ def create_request(conn: psycopg.Connection, family_id, child_id, need: str, mes
         row = cur.fetchone()
     conn.execute(
         """
-        INSERT INTO care_request_events (care_request_id, from_state, to_state, reason, message_id)
-        VALUES (%s, NULL, 'searching', 'Dana asked for care', %s)
+        INSERT INTO care_request_events (care_request_id, from_state, to_state, reason, message_id, created_at)
+        VALUES (%s, NULL, 'searching', 'Dana asked for care', %s, clock_timestamp())
         """,
         (row["id"], message_id),
     )
@@ -31,7 +31,7 @@ def open_request(conn: psycopg.Connection, family_id) -> dict | None:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT id, family_id, child_id, need, state, specialty, preferences
+            SELECT id, family_id, child_id, need, state, specialty, preferences, chosen_provider
             FROM care_requests
             WHERE family_id = %s AND state = ANY(%s)
             ORDER BY created_at DESC, id LIMIT 1
@@ -49,7 +49,8 @@ def set_search(conn: psycopg.Connection, request_id, specialty: str | None, pref
 
 
 def set_state(conn: psycopg.Connection, request_id, to_state: str, reason: str, message_id=None) -> None:
-    """Move a request and log why. The log row is written even when the state doesn't change."""
+    """Move a request and log why. The log row is written even when the state doesn't change.
+    Events are stamped with the wall clock so several in one transaction keep their order."""
     from_state = conn.execute(
         "SELECT state FROM care_requests WHERE id = %s FOR UPDATE", (request_id,)
     ).fetchone()[0]
@@ -58,8 +59,8 @@ def set_state(conn: psycopg.Connection, request_id, to_state: str, reason: str, 
     )
     conn.execute(
         """
-        INSERT INTO care_request_events (care_request_id, from_state, to_state, reason, message_id)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO care_request_events (care_request_id, from_state, to_state, reason, message_id, created_at)
+        VALUES (%s, %s, %s, %s, %s, clock_timestamp())
         """,
         (request_id, from_state, to_state, reason, message_id),
     )
@@ -94,5 +95,35 @@ def current_shortlist(conn: psycopg.Connection, request_id) -> list[dict]:
             ORDER BY s.rank
             """,
             {"id": request_id},
+        )
+        return cur.fetchall()
+
+
+def get_request(conn: psycopg.Connection, request_id) -> dict | None:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, family_id, child_id, need, state, specialty, preferences, chosen_provider,
+                   created_at, updated_at
+            FROM care_requests WHERE id = %s
+            """,
+            (request_id,),
+        )
+        return cur.fetchone()
+
+
+def set_chosen(conn: psycopg.Connection, request_id, provider_id) -> None:
+    conn.execute(
+        "UPDATE care_requests SET chosen_provider = %s, updated_at = now() WHERE id = %s",
+        (provider_id, request_id),
+    )
+
+
+def events(conn: psycopg.Connection, request_id) -> list[dict]:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT from_state, to_state, reason, created_at FROM care_request_events "
+            "WHERE care_request_id = %s ORDER BY created_at, id",
+            (request_id,),
         )
         return cur.fetchall()

@@ -24,3 +24,12 @@ def providers_by_specialty(conn: psycopg.Connection, specialty: str) -> list[dic
             (specialty,),
         )
         return cur.fetchall()
+
+
+def get_provider(conn: psycopg.Connection, provider_id) -> dict | None:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT id, name, specialty, address, email, phone FROM providers WHERE id = %s",
+            (provider_id,),
+        )
+        return cur.fetchone()
