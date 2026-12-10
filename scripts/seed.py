@@ -32,24 +32,42 @@ FAMILY = {
 }
 SAM = {"id": fixed_id("child", "sam"), "family_id": FAMILY["id"], "first_name": "Sam"}
 
-# Facts need a source, so the profile comes from one intro text Dana "sent".
-INTRO = {
-    "id": fixed_id("message", "intro"),
-    "family_id": FAMILY["id"],
-    "direction": "in",
-    "body": (
-        "hi this is dana. my son sam is 7, he has cerebral palsy with neuromuscular scoliosis. "
-        f"we're on {DANA_PLAN} and live in 98115"
-    ),
-    "received_at": datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc),
+# Facts need a source, so the profile comes from two texts Dana "sent" when she signed up.
+# The family just moved from Spokane, so she knows no providers in Seattle.
+PRIOR_ORTHO = "Emberwillow Pediatric Orthopedics"   # made up, and not in the provider table
+_SIGNED_UP = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
+MESSAGES = {
+    "intro": {
+        "id": fixed_id("message", "intro"),
+        "family_id": FAMILY["id"],
+        "direction": "in",
+        "body": (
+            "hi this is dana. my son sam is 7, he has cerebral palsy with neuromuscular scoliosis. "
+            f"we're on {DANA_PLAN} and live in 98115"
+        ),
+        "received_at": _SIGNED_UP,
+    },
+    "move": {
+        "id": fixed_id("message", "move"),
+        "family_id": FAMILY["id"],
+        "direction": "in",
+        "body": (
+            "we just moved here from spokane so i don't know any doctors in seattle yet. "
+            f"sam's old orthopedist was {PRIOR_ORTHO} over there"
+        ),
+        "received_at": _SIGNED_UP + timedelta(seconds=40),
+    },
 }
-# key, value, exact quote from the intro, belongs to Sam (else the family)
+# key, value, which message, exact quote from it, belongs to Sam (else the family)
 FACTS = [
-    ("age", "7", "sam is 7", True),
-    ("diagnosis", "cerebral palsy with neuromuscular scoliosis",
+    ("age", "7", "intro", "sam is 7", True),
+    ("diagnosis", "cerebral palsy with neuromuscular scoliosis", "intro",
      "cerebral palsy with neuromuscular scoliosis", True),
-    ("insurance_plan", DANA_PLAN, f"we're on {DANA_PLAN}", False),
-    ("zip", "98115", "live in 98115", False),
+    ("insurance_plan", DANA_PLAN, "intro", f"we're on {DANA_PLAN}", False),
+    ("zip", "98115", "intro", "live in 98115", False),
+    ("moved_from", "Spokane", "move", "just moved here from spokane", False),
+    ("known_local_providers", "none", "move", "i don't know any doctors in seattle yet", False),
+    ("prior_orthopedist", PRIOR_ORTHO, "move", f"sam's old orthopedist was {PRIOR_ORTHO}", True),
 ]
 
 # Providers ------------------------------------------------------------
@@ -219,16 +237,18 @@ def main() -> None:
     with connect() as conn:
         seeding.upsert_family(conn, FAMILY)
         seeding.upsert_child(conn, SAM)
-        seeding.insert_message(conn, INTRO)
-        for key, value, quote, about_sam in FACTS:
-            assert quote in INTRO["body"], f"quote for {key} is not in the intro text"
+        for message in MESSAGES.values():
+            seeding.insert_message(conn, message)
+        for key, value, source, quote, about_sam in FACTS:
+            message = MESSAGES[source]
+            assert quote in message["body"], f"quote for {key} is not in the {source} text"
             seeding.insert_fact(conn, {
                 "id": fixed_id("fact", key),
                 "family_id": FAMILY["id"],
                 "child_id": SAM["id"] if about_sam else None,
                 "key": key,
                 "value": value,
-                "source_message_id": INTRO["id"],
+                "source_message_id": message["id"],
                 "source_quote": quote,
             })
         for p in providers:
@@ -237,7 +257,7 @@ def main() -> None:
             seeding.upsert_provider_note(conn, note)
         s = seeding.seed_summary(conn, SOURCE, STALE_BEFORE)
 
-    print(f"seeded family: Dana + Sam, {len(FACTS)} facts")
+    print(f"seeded family: Dana + Sam, new to Seattle from Spokane, {len(FACTS)} facts")
     print(f"seeded {s['providers']} providers, {s['notes']} notes")
     for specialty, count in s["by_specialty"].items():
         print(f"  {count:>2}  {specialty}")

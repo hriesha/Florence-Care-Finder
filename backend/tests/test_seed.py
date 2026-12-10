@@ -63,9 +63,18 @@ def test_contact_details_are_fake():
     assert all(p["email"].endswith(".example.com") for p in providers)
 
 
-def test_every_fact_quotes_the_intro_text():
-    for key, _value, quote, _about_sam in seed.FACTS:
-        assert quote in seed.INTRO["body"], key
+def test_every_fact_quotes_its_source_text():
+    for key, _value, source, quote, _about_sam in seed.FACTS:
+        assert quote in seed.MESSAGES[source]["body"], key
+
+
+def test_dana_is_new_to_seattle_and_knows_no_local_providers():
+    facts = {key: (value, source) for key, value, source, _quote, _sam in seed.FACTS}
+    assert facts["moved_from"] == ("Spokane", "move")
+    assert facts["known_local_providers"][0] == "none"
+    # Sam's old orthopedist is history, not a Seattle option to rank.
+    providers, _ = build()
+    assert facts["prior_orthopedist"][0] not in {p["name"] for p in providers}
 
 
 def test_running_twice_changes_nothing():
