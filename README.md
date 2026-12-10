@@ -48,4 +48,6 @@ TODO
 ### What I skipped
 - Filling an intake form from a photo. Reading a blurry form is its own project; doing it badly risks filling fields wrong.
 - Real email and phone sending. The outbox is simulated.
+- Resource and funding discovery. It's the next step after care finding.
+- Community matching. It's a separate workflow, though it would reuse the same profile facts.
 - TODO
