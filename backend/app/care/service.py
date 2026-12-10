@@ -1,0 +1,121 @@
+"""Care request steps: pick a provider, draft, approve, send, park, and hear back.
+
+Each function does one step, moves the state with a logged reason, and returns what Florence
+says to Dana. Nothing reaches the outbox without an approval on that exact draft version.
+"""
+import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import psycopg
+
+from app.care import drafts as wording
+from app.followups.schedule import nudge_due
+from app.store import care_requests, drafts, facts, families, followups, messages, providers
+
+NOTHING_TO_SEND = "There's nothing waiting for your yes right now."
+NOTHING_TO_EDIT = "There's no unsent draft to change. Pick a provider and I'll write one."
+STILL_WAITING = "The draft is still waiting. Say yes to send it, or tell me what to add."
+WHICH_ONE = "Which one? Reply with its number on the list or its name."
+PARKED = "Okay, I've set this aside and won't nudge you about it. Text me when you want to pick it back up."
+
+
+def draft_link(request_id) -> str:
+    return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/draft/{request_id}"
+
+
+def _day(dt: datetime, tz: str) -> str:
+    local = dt.astimezone(ZoneInfo(tz))
+    return f"{local:%A, %b} {local.day}"
+
+
+def pick(conn: psycopg.Connection, request: dict, option: int | None, message_id) -> str:
+    """Dana chose an option. Write the request to that office and ask before sending."""
+    shortlist = care_requests.current_shortlist(conn, request["id"])
+    row = next((r for r in shortlist if r["rank"] == option), None)
+    if row is None:
+        return WHICH_ONE
+    provider = providers.get_provider(conn, row["provider_id"])
+    if not provider["email"]:
+        return f"I don't have an email for {provider['name']}, so I can't send them a request. Want a different one?"
+    family = families.get_family(conn, request["family_id"])
+    kids = {k["id"]: k["first_name"] for k in families.children(conn, request["family_id"])}
+    text = wording.request_draft(
+        family["parent_name"], kids.get(request["child_id"]), request["specialty"],
+        facts.current_fact_rows(conn, request["family_id"], request["child_id"]))
+    drafts.create_draft(conn, request["id"], "request", provider["email"], **text)
+    care_requests.set_chosen(conn, request["id"], provider["id"])
+    care_requests.set_state(conn, request["id"], "drafted", f"Dana picked {provider['name']}", message_id)
+    return (f"Here's what I'd send to {provider['name']}: {draft_link(request['id'])}\n"
+            "Send it? Say yes, or tell me what to add.")
+
+
+def add_note(conn: psycopg.Connection, request: dict, note: str, message_id) -> str:
+    """Dana wants something added. That makes a new version, which needs its own yes."""
+    draft = drafts.latest_draft(conn, request["id"])
+    if draft is None or draft["sent_at"] is not None:
+        return NOTHING_TO_EDIT
+    family = families.get_family(conn, request["family_id"])
+    new = drafts.create_draft(
+        conn, request["id"], draft["kind"], draft["to_address"], draft["subject"],
+        wording.with_note(draft["body"], family["parent_name"], note), draft["fact_ids"])
+    care_requests.set_state(conn, request["id"], request["state"] if draft["kind"] == "follow_up" else "drafted",
+                            f"draft v{new['version']}: Dana added a note", message_id)
+    return f"Added. Here's the new version: {draft_link(request['id'])}\nSend this one?"
+
+
+def approve(conn: psycopg.Connection, request: dict, message_id, now: datetime) -> str:
+    """Dana said yes. Approve the newest draft, send exactly that, and set one check-in."""
+    draft = drafts.latest_draft(conn, request["id"])
+    if draft is None or draft["sent_at"] is not None:
+        return NOTHING_TO_SEND
+    family = families.get_family(conn, request["family_id"])
+    provider = providers.get_provider(conn, request["chosen_provider"])
+    drafts.approve(conn, draft["id"], message_id)
+    care_requests.set_state(conn, request["id"], "approved", f"Dana approved draft v{draft['version']}", message_id)
+    if not drafts.send(conn, draft["id"]):
+        return NOTHING_TO_SEND
+    care_requests.set_state(conn, request["id"], "sent", f"draft v{draft['version']} sent to {draft['to_address']}")
+
+    if draft["kind"] == "follow_up":
+        local_date = now.astimezone(ZoneInfo(family["tz"])).date()
+        followups.record_fired(conn, request["id"], "chase_office", now, local_date, family["tz"])
+        care_requests.set_state(conn, request["id"], "awaiting_reply", "followed up with the office once")
+        return (f"Sent the follow-up to {provider['name']}. That's the one follow-up I'll send; "
+                "I'll tell you as soon as they answer.")
+
+    due_at, local_date = nudge_due(now, family["tz"])
+    followups.schedule(conn, request["id"], "nudge_parent", due_at, local_date, family["tz"])
+    care_requests.set_state(conn, request["id"], "awaiting_reply", f"check in with Dana on {local_date}")
+    return (f"Sent to {provider['name']}. If they haven't answered by {_day(due_at, family['tz'])}, "
+            "I'll check in with you once.")
+
+
+def park(conn: psycopg.Connection, request: dict, message_id) -> str:
+    followups.cancel_open(conn, request["id"])
+    care_requests.set_state(conn, request["id"], "parked", "Dana said not now", message_id)
+    return PARKED
+
+
+def office_replied(conn: psycopg.Connection, request_id, body: str, outcome: str | None) -> str | None:
+    """An office answered (simulated). Tell Dana, stop any check-in, and move the request.
+
+    outcome: 'booked', 'declined', or None when the reply needs Dana to read it.
+    Returns what Florence told Dana, or None if the request isn't waiting on a reply.
+    """
+    request = care_requests.get_request(conn, request_id)
+    if request is None or request["state"] != "awaiting_reply":
+        return None
+    provider = providers.get_provider(conn, request["chosen_provider"])
+    followups.cancel_open(conn, request_id)
+    text = f"{provider['name']} replied: \"{body.strip()}\""
+    if outcome == "booked":
+        care_requests.set_state(conn, request_id, "booked", "office confirmed an appointment")
+        text += "\nI've marked this as booked."
+    elif outcome == "declined":
+        care_requests.set_state(conn, request_id, "shortlisted", "office said no")
+        text += "\nWant me to try the next one on the list?"
+    else:
+        care_requests.set_state(conn, request_id, "awaiting_reply", "office replied")
+    messages.add_message(conn, request["family_id"], "out", text)
+    return text
