@@ -6,11 +6,16 @@ Florence Care Finder: Dana texts Florence to find a specialist for Sam. Florence
 
 ```mermaid
 flowchart TD
+    S[Dana signs up: where she moved from, who Sam saw] --> R[Florence looks up the old doctor]
+    R --> O{'What should I start with?'}
+    O -- '2' --> T[Starter checklist page, built on request]
+    T -- taps an item --> D
+    O -- '1' or yes --> D
     A[Dana texts: 'need a scoliosis doc for sam, takes our insurance'] --> B{Enough to search?}
     B -- no --> C[One clarifying question]
     C --> A
     B -- yes --> D[Rank providers]
-    D --> E[Short text: top pick + link to shortlist page]
+    D --> E[Short numbered text: top 3 + link to shortlist page]
     E --> F{Dana picks one?}
     F -- 'not now' --> Z[Request parked, no nudges]
     F -- yes --> G[Draft request + link to preview page]
