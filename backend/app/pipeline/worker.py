@@ -34,7 +34,7 @@ def tick(extract: Extractor, now: datetime | None = None, quiet: float | None = 
             today = now.astimezone(ZoneInfo(family["tz"])).date()
             try:
                 with conn.transaction():              # savepoint: a failure keeps the claim, drops the rest
-                    handle_turn(conn, turn, extract, today)
+                    handle_turn(conn, turn, extract, today, now)
             except Exception:
                 log.exception("turn %s failed", turn.id)
                 messages.add_message(conn, family_id, "out", SORRY, turn_id=turn.id)

@@ -1,6 +1,6 @@
 """Router: read one turn, save what it said, and decide what Florence does next."""
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 
 import psycopg
 
@@ -8,7 +8,8 @@ from app.matching.preferences import Preferences, describe
 from app.matching.rank import need_from_facts, rank, thread_text
 from app.pipeline.burst import Turn
 from app.pipeline.extract import CHILD_FACTS, Extraction, Extractor, apply_changes, verify
-from app.store import care_requests, facts, families, messages
+from app.care import service as care
+from app.store import care_requests, drafts, facts, families, messages
 from app.store.providers import providers_by_specialty
 
 ASK_SPECIALTY = ("What kind of specialist are you looking for? "
@@ -17,7 +18,8 @@ ASK_MUST = "Is that a must, or just something you'd prefer?"
 NOTED = "Got it, I've noted that."
 UPDATED = "Got it, I've updated that and re-checked the list."
 ANYTIME = "Anytime. I'm here when you need me."
-NOT_BUILT = "I can't do that part yet, but I've noted it."
+NOTHING_OPEN = "There's nothing open right now. Tell me what you're looking for and I'll start."
+WHAT_TO_ADD = "What would you like me to add?"
 FALLBACK = "I can help find a specialist. What are you looking for?"
 
 
@@ -25,13 +27,20 @@ def shortlist_link(request_id) -> str:
     return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist/{request_id}"
 
 
-def _context(known: dict, request: dict | None) -> dict:
+def _context(conn, known: dict, request: dict | None) -> dict:
+    if not request:
+        return {"facts_on_file": known, "current_search": None}
+    draft = drafts.latest_draft(conn, request["id"])
     return {
         "facts_on_file": known,
-        "current_search": None if not request else {
+        "current_search": {
             "specialty": request["specialty"],
             "preferences": request["preferences"],
+            "state": request["state"],
         },
+        "options_shown": [{"option": row["rank"], "name": row["name"]}
+                          for row in care_requests.current_shortlist(conn, request["id"])],
+        "draft_waiting_for_yes": bool(draft and draft["sent_at"] is None),
     }
 
 
@@ -63,14 +72,16 @@ def _search(conn, turn: Turn, request: dict, child_id, today: date) -> str:
     return thread_text(matches, prefs, link=shortlist_link(request["id"]) if matches else None)
 
 
-def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today: date) -> str:
+def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today: date,
+                now: datetime | None = None) -> str:
     """Do everything one turn asks for and return Florence's reply. Also writes the reply to the thread."""
     kids = families.children(conn, turn.family_id)
     child_id = kids[0]["id"] if len(kids) == 1 else None
     known = facts.current_facts(conn, turn.family_id, child_id)
     request = care_requests.open_request(conn, turn.family_id)
 
-    ex, _dropped = verify(extract(turn.text, _context(known, request)), turn.text)
+    now = now or datetime.now(timezone.utc)
+    ex, _dropped = verify(extract(turn.text, _context(conn, known, request)), turn.text)
     learned = _save_facts(conn, turn, child_id, ex)
     last = turn.messages[-1]["id"]
 
@@ -98,8 +109,16 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
                 reply = _search(conn, turn, request, child_id, today)
     elif ex.intent == "explain_ranking":
         reply = describe(Preferences.from_dict(request["preferences"]) if request else Preferences())
-    elif ex.intent in ("pick", "approve", "not_now"):
-        reply = NOT_BUILT
+    elif ex.intent in ("pick", "approve", "edit_draft", "not_now") and request is None:
+        reply = NOTHING_OPEN
+    elif ex.intent == "pick":
+        reply = care.pick(conn, request, ex.pick_option, last)
+    elif ex.intent == "approve":
+        reply = care.approve(conn, request, last, now)
+    elif ex.intent == "edit_draft":
+        reply = care.add_note(conn, request, ex.edit_note, last) if ex.edit_note else WHAT_TO_ADD
+    elif ex.intent == "not_now":
+        reply = care.park(conn, request, last)
     elif learned and request and request["specialty"]:
         # A new plan or zip changes who fits, so the list she has is out of date.
         reply = UPDATED + "\n" + _search(conn, turn, request, child_id, today)
@@ -107,6 +126,8 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
         reply = NOTED
     elif ex.intent == "smalltalk":
         reply = ANYTIME
+    elif request and request["state"] == "drafted":
+        reply = care.STILL_WAITING              # unclear text while a draft waits: don't guess, don't send
     else:
         reply = FALLBACK
 

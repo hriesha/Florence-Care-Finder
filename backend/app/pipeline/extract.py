@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 MODEL = "claude-opus-5-5"
 
-Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "not_now", "smalltalk", "other"]
+Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "edit_draft", "not_now", "smalltalk", "other"]
 Specialty = Literal["pediatric orthopedics", "pediatric neurology", "pediatric physical therapy", "orthotics"]
 FactKey = Literal["age", "diagnosis", "insurance_plan", "zip"]
 Criterion = Literal["condition", "insurance", "accepting_new", "wait", "distance", "parent_notes"]
@@ -44,6 +44,11 @@ class Extraction(BaseModel):
         None, description="The exact words that say what kind of specialist she wants.")
     facts: list[QuotedFact] = []
     preference_changes: list[PreferenceChange] = []
+    pick_option: int | None = Field(
+        None, description="The number, from the options in the context, of the provider she chose.")
+    pick_quote: str | None = Field(None, description="The exact words where she chose it.")
+    edit_note: str | None = Field(
+        None, description="For edit_draft: her exact words to add to the draft, copied from the texts.")
     preference_unclear: bool = False
 
 
@@ -59,7 +64,8 @@ say something, leave it empty. An empty field is a good answer; Florence will as
 
 The parent is usually tired and typing on a phone: fragments, typos, several short texts \
 in a row. The texts of one turn are given together, one per line. You also get what Florence \
-already knows (facts on file, and the current search if there is one) so you can tell a \
+already knows (facts on file, the current search, the options she was shown, and whether \
+a draft is waiting for her yes) so you can tell a \
 correction or a follow-up from something new. Never copy that context into your output; \
 only report what this turn's texts say.
 
@@ -68,8 +74,12 @@ intent, the one thing she most wants from this turn:
 - change_ranking: she is saying what matters to her in the current search: something is \
 required, matters more or less, or doesn't matter.
 - explain_ranking: she asks how or why Florence ranked the options.
-- pick: she chooses one of the options Florence showed.
-- approve: she says yes to sending a draft.
+- pick: she chooses one of the options Florence showed. Set pick_option to that option's \
+number from the context ("the first one" is 1; a name matches the option with that name) and \
+pick_quote to her words. If you can't tell which option, leave pick_option empty.
+- approve: she says yes to sending the draft that is waiting, or yes to a follow-up Florence offered.
+- edit_draft: a draft is waiting and she wants something added before it goes. Put the words \
+to add in edit_note, copied exactly from her texts, without the "add that" lead-in.
 - not_now: she wants to stop or pause.
 - smalltalk: thanks, ok, a greeting; nothing to act on.
 - other: anything else, including a text that only tells Florence a fact.
@@ -161,7 +171,16 @@ def verify(ex: Extraction, text: str) -> tuple[Extraction, list[str]]:
             changes.append(change)
         else:
             dropped.append(f"preference {change.criterion}")
+    pick_option, pick_quote = ex.pick_option, ex.pick_quote
+    if pick_option is not None and not quoted(pick_quote, text):
+        dropped.append("pick")
+        pick_option, pick_quote = None, None
+    edit_note = ex.edit_note
+    if edit_note is not None and not quoted(edit_note, text):
+        dropped.append("edit note")
+        edit_note = None
     clean = ex.model_copy(update={
+        "pick_option": pick_option, "pick_quote": pick_quote, "edit_note": edit_note,
         "facts": facts, "specialty": specialty, "specialty_quote": specialty_quote,
         "preference_changes": changes,
     })
