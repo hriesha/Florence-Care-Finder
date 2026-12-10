@@ -36,6 +36,7 @@ SAM = {"id": fixed_id("child", "sam"), "family_id": FAMILY["id"], "first_name": 
 # The family just moved from Spokane, so she knows no providers in Seattle.
 PRIOR_ORTHO = "Emberwillow Pediatric Orthopedics"   # made up, and not in the provider table
 _SIGNED_UP = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
+_SIGNUP_TURN = fixed_id("turn", "signup")       # already read, so the turn worker leaves these alone
 MESSAGES = {
     "intro": {
         "id": fixed_id("message", "intro"),
@@ -45,6 +46,7 @@ MESSAGES = {
             "hi this is dana. my son sam is 7, he has cerebral palsy with neuromuscular scoliosis. "
             f"we're on {DANA_PLAN} and live in 98115"
         ),
+        "turn_id": _SIGNUP_TURN,
         "received_at": _SIGNED_UP,
     },
     "move": {
@@ -55,7 +57,16 @@ MESSAGES = {
             "we just moved here from spokane so i don't know any doctors in seattle yet. "
             f"sam's old orthopedist was {PRIOR_ORTHO} over there"
         ),
+        "turn_id": _SIGNUP_TURN,
         "received_at": _SIGNED_UP + timedelta(seconds=40),
+    },
+    "welcome": {
+        "id": fixed_id("message", "welcome"),
+        "family_id": FAMILY["id"],
+        "direction": "out",
+        "body": "Thanks Dana, I've saved that. Text me whenever Sam needs a specialist and I'll find options near you.",
+        "turn_id": _SIGNUP_TURN,
+        "received_at": _SIGNED_UP + timedelta(seconds=50),
     },
 }
 # key, value, which message, exact quote from it, belongs to Sam (else the family)

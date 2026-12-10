@@ -29,8 +29,8 @@ def insert_message(conn: psycopg.Connection, row: dict) -> None:
     # Messages are append only: an existing row is left alone.
     conn.execute(
         """
-        INSERT INTO messages (id, family_id, direction, body, received_at)
-        VALUES (%(id)s, %(family_id)s, %(direction)s, %(body)s, %(received_at)s)
+        INSERT INTO messages (id, family_id, direction, body, turn_id, received_at)
+        VALUES (%(id)s, %(family_id)s, %(direction)s, %(body)s, %(turn_id)s, %(received_at)s)
         ON CONFLICT (id) DO NOTHING
         """,
         row,
@@ -134,3 +134,13 @@ def seed_summary(conn: psycopg.Connection, source: str, stale_before) -> dict:
         "notes": notes,
         "by_specialty": by_specialty,
     }
+
+
+def wipe(conn: psycopg.Connection) -> None:
+    """Empty every table but keep the schema, so a demo or eval run can start clean."""
+    conn.execute(
+        """
+        TRUNCATE followups, outbox, drafts, shortlists, care_request_events, care_requests,
+                 provider_notes, providers, facts, messages, children, families
+        """
+    )
