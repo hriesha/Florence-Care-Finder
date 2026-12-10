@@ -18,12 +18,15 @@ def quiet_seconds() -> float:
     return float(os.environ.get("BURST_QUIET_SECONDS", "4"))
 
 
-def tick(extract: Extractor, now: datetime | None = None, quiet: float | None = None) -> int:
-    """Answer every burst that's ready. Returns how many turns were handled."""
+def tick(extract: Extractor, now: datetime | None = None, quiet: float | None = None,
+         only_family=None) -> int:
+    """Answer every burst that's ready (or just one family's). Returns how many turns were handled."""
     now = now or datetime.now(timezone.utc)
     quiet = quiet_seconds() if quiet is None else quiet
     with connect() as conn:
         waiting = messages.families_with_open_bursts(conn)
+    if only_family is not None:
+        waiting = [f for f in waiting if f == only_family]
     handled = 0
     for family_id in waiting:
         with connect() as conn:                       # one transaction per turn

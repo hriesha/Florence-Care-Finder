@@ -46,10 +46,10 @@ def _check_in(conn, row: dict, now: datetime) -> str:
     return "fired"
 
 
-def tick(now: datetime | None = None) -> list[str]:
+def tick(now: datetime | None = None, only_request=None) -> list[str]:
     now = now or datetime.now(timezone.utc)
     with connect() as conn:                               # commit the claims first
-        claimed = followups.claim_due(conn, now, RECLAIM_AFTER)
+        claimed = followups.claim_due(conn, now, RECLAIM_AFTER, only_request)
     results = []
     for row in claimed:
         try:

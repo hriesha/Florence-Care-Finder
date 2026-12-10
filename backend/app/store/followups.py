@@ -31,7 +31,8 @@ def record_fired(conn: psycopg.Connection, request_id, kind: str, at: datetime,
     ).rowcount == 1
 
 
-def claim_due(conn: psycopg.Connection, now: datetime, reclaim_after: timedelta) -> list[dict]:
+def claim_due(conn: psycopg.Connection, now: datetime, reclaim_after: timedelta,
+              only_request=None) -> list[dict]:
     """Claim every follow-up that's due, plus any claimed so long ago its worker must have died.
 
     SKIP LOCKED means two workers never claim the same row.
@@ -42,13 +43,14 @@ def claim_due(conn: psycopg.Connection, now: datetime, reclaim_after: timedelta)
             UPDATE followups SET status = 'claimed', claimed_at = %(now)s
             WHERE id IN (
                 SELECT id FROM followups
-                WHERE (status = 'pending' AND due_at <= %(now)s)
-                   OR (status = 'claimed' AND claimed_at < %(stuck)s)
+                WHERE ((status = 'pending' AND due_at <= %(now)s)
+                    OR (status = 'claimed' AND claimed_at < %(stuck)s))
+                  AND (%(only)s::uuid IS NULL OR care_request_id = %(only)s::uuid)
                 ORDER BY due_at
                 FOR UPDATE SKIP LOCKED)
             RETURNING id, care_request_id, kind, due_at, tz
             """,
-            {"now": now, "stuck": now - reclaim_after},
+            {"now": now, "stuck": now - reclaim_after, "only": only_request},
         )
         return cur.fetchall()
 

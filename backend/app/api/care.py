@@ -75,4 +75,4 @@ def skip_to_check_in(request_id: uuid.UUID) -> dict:
         pending = [f for f in followups.for_request(conn, request_id) if f["status"] == "pending"]
     if not pending:
         raise HTTPException(409, "no check-in is scheduled for this request")
-    return {"ran_at": pending[0]["due_at"], "results": followup_worker.tick(pending[0]["due_at"])}
+    return {"ran_at": pending[0]["due_at"], "results": followup_worker.tick(pending[0]["due_at"], request_id)}
