@@ -11,7 +11,7 @@ def add_message(conn: psycopg.Connection, family_id, direction: str, body: str,
     return conn.execute(
         """
         INSERT INTO messages (family_id, direction, body, turn_id, received_at)
-        VALUES (%s, %s, %s, %s, coalesce(%s, now()))
+        VALUES (%s, %s, %s, %s, coalesce(%s, clock_timestamp()))
         RETURNING id
         """,
         (family_id, direction, body, turn_id, received_at),
