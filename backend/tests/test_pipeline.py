@@ -6,8 +6,8 @@ import pytest
 
 from app.pipeline import worker
 from app.pipeline.burst import is_quiet, take_turn
-from app.pipeline.extract import Extraction, QuotedFact, RankingPreferences, verify
-from app.pipeline.router import ASK_MUST, ASK_SPECIALTY, handle_turn
+from app.pipeline.extract import Extraction, PreferenceChange, QuotedFact, apply_changes, verify
+from app.pipeline.router import ANYTIME, ASK_MUST, ASK_SPECIALTY, NOTED, UPDATED, handle_turn
 from app.store import care_requests, facts, messages, seeding
 from app.store.db import connect
 
@@ -30,6 +30,10 @@ def family(conn):
         facts.set_fact(conn, fid, child, key, value, mid, "signup")
     conn.commit()
     return {"id": fid, "child_id": cid}
+
+
+def change(criterion, weight, quote, max_wait_days=None):
+    return PreferenceChange(criterion=criterion, weight=weight, quote=quote, max_wait_days=max_wait_days)
 
 
 def scripted(*extractions):
@@ -81,12 +85,14 @@ def test_verify_drops_anything_not_quoted_from_the_texts():
         intent="find_care", specialty="pediatric orthopedics", specialty_quote="spine surgeon",
         facts=[QuotedFact(key="zip", value="98103", quote="we  moved to 98103"),       # spacing forgiven
                QuotedFact(key="insurance_plan", value="Tidewater Mutual Select", quote="we have Tidewater")],
-        preferences=RankingPreferences(must=["insurance"], quote="has to take our plan"),
+        preference_changes=[change("insurance", "must", "has to take our plan"),
+                            change("distance", "ignore", "we moved")],
     )
     clean, dropped = verify(ex, text)
     assert [f.key for f in clean.facts] == ["zip"]
-    assert clean.specialty is None and clean.preferences is None
-    assert dropped == ["fact insurance_plan", "specialty", "preferences"]
+    assert clean.specialty is None
+    assert [c.criterion for c in clean.preference_changes] == ["distance"]
+    assert dropped == ["fact insurance_plan", "specialty", "preference insurance"]
 
 
 # Router -----------------------------------------------------------------
@@ -128,10 +134,10 @@ def test_a_stated_must_reranks_as_a_new_version_and_is_confirmed_not_asked_again
     handle_turn(conn, say(conn, family, "need a scoliosis doc"), scripted(Extraction(**ORTHO)), TODAY)
     request = care_requests.open_request(conn, family["id"])
 
-    turn = say(conn, family, "has to treat his condition and i dont care how far", at=T0 + timedelta(minutes=5))
-    prefs = RankingPreferences(must=["condition"], ignore=["distance"],
-                               quote="has to treat his condition and i dont care how far")
-    extract = scripted(Extraction(intent="change_ranking", preferences=prefs))
+    turn = say(conn, family, "has to treat his condition", "i dont care how far", at=T0 + timedelta(minutes=5))
+    changes = [change("condition", "must", "has to treat his condition"),
+               change("distance", "ignore", "i dont care how far")]
+    extract = scripted(Extraction(intent="change_ranking", preference_changes=changes))
     reply = handle_turn(conn, turn, extract, TODAY)
 
     assert "Ranked your way (must: treats the condition; not counting how close they are)." in reply
@@ -150,6 +156,12 @@ def test_unclear_preference_gets_asked_about_instead_of_guessed(conn, family):
     reply = handle_turn(conn, say(conn, family, "closer would be good i guess", at=T0 + timedelta(minutes=5)),
                         scripted(Extraction(intent="change_ranking", preference_unclear=True)), TODAY)
     assert reply == ASK_MUST
+
+
+def test_an_unclear_aside_never_holds_up_a_new_search(conn, family):
+    reply = handle_turn(conn, say(conn, family, "need a scoliosis doc asap"),
+                        scripted(Extraction(**ORTHO, preference_unclear=True)), TODAY)
+    assert reply.startswith("Top pick:")
 
 
 def test_a_corrected_fact_supersedes_the_old_one_and_points_at_its_text(conn, family):
@@ -172,6 +184,41 @@ def test_a_made_up_fact_never_reaches_the_database(conn, family):
                                                quote="we switched to Tidewater")])
     handle_turn(conn, turn, scripted(ex), TODAY)
     assert facts.current_facts(conn, family["id"], family["child_id"])["insurance_plan"] == PLAN
+
+
+def test_a_new_fact_mid_search_reranks_without_being_asked(conn, family):
+    handle_turn(conn, say(conn, family, "need a scoliosis doc"), scripted(Extraction(**ORTHO)), TODAY)
+    turn = say(conn, family, "we switched to Tidewater Mutual Select", at=T0 + timedelta(minutes=5))
+    ex = Extraction(intent="other", facts=[QuotedFact(key="insurance_plan", value="Tidewater Mutual Select",
+                                                      quote="switched to Tidewater Mutual Select")])
+    reply = handle_turn(conn, turn, scripted(ex), TODAY)
+    assert reply.startswith(UPDATED)
+    request = care_requests.open_request(conn, family["id"])
+    assert care_requests.current_shortlist(conn, request["id"])[0]["version"] == 2
+
+
+def test_a_fact_with_no_search_is_noted_and_thanks_gets_a_short_reply(conn, family):
+    ex = Extraction(intent="other", facts=[QuotedFact(key="zip", value="98103", quote="in 98103 now")])
+    assert handle_turn(conn, say(conn, family, "we're in 98103 now"), scripted(ex), TODAY) == NOTED
+    assert handle_turn(conn, say(conn, family, "thx", at=T0 + timedelta(minutes=5)),
+                       scripted(Extraction(intent="smalltalk")), TODAY) == ANYTIME
+
+
+def test_changes_merge_into_what_she_already_asked_for():
+    current = {"must": ["condition"], "ignore": ["distance"], "more": [], "less": [], "max_wait_days": None}
+    merged = apply_changes(current, [
+        change("accepting_new", "must", "x"),
+        change("wait", "must", "x", max_wait_days=1),
+        change("distance", "more", "x"),                # she changed her mind about distance
+    ])
+    assert merged == {"must": ["condition", "accepting_new"], "ignore": [], "more": ["distance"],
+                      "less": [], "max_wait_days": 1}
+    # Taking it back, and musts Florence can't enforce yet.
+    merged = apply_changes(merged, [change("wait", "normal", "x"), change("distance", "must", "x"),
+                                    change("condition", "normal", "x")])
+    assert merged == {"must": ["accepting_new"], "ignore": [], "more": ["distance"], "less": [],
+                      "max_wait_days": None}
+    assert apply_changes({}, [change("wait", "must", "x")])["more"] == ["wait"]   # no number, so not a hard rule
 
 
 def test_asking_how_florence_ranks_gets_the_full_picture(conn, family):
