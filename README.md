@@ -4,6 +4,8 @@ Text Florence to find a specialist for your kid. Florence ranks nearby providers
 
 Interface: texting (web thread). Workflow: finding care (matching and following up).
 
+**[Watch the 4-minute walkthrough](https://drive.google.com/file/d/14HHpwxTyFZ1XtAaTF21SkMGFtt-cG_u2/view)** (with voiceover).
+
 ## Run it
 
 You need Docker Desktop running and an Anthropic API key ([console.anthropic.com](https://console.anthropic.com), Settings, API keys). A full run-through costs a few cents.
