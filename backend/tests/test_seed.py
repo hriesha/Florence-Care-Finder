@@ -1,18 +1,10 @@
 """The seed is the demo's whole world, so check it stays fake, gappy and repeatable."""
-import importlib.util
 import random
-from pathlib import Path
-
-import psycopg
-import pytest
 
 from app.store import seeding
 from app.store.db import connect
 
-_spec = importlib.util.spec_from_file_location(
-    "seed", Path(__file__).resolve().parents[2] / "scripts" / "seed.py")
-seed = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(seed)
+import seed
 
 
 def build():
@@ -77,18 +69,12 @@ def test_dana_is_new_to_seattle_and_knows_no_local_providers():
     assert facts["prior_orthopedist"][0] not in {p["name"] for p in providers}
 
 
-def test_running_twice_changes_nothing():
-    try:
-        connect(connect_timeout=2).close()
-    except (psycopg.OperationalError, KeyError):
-        pytest.skip("no database")
-
+def test_running_twice_changes_nothing(database):
     def summary():
         with connect() as conn:
             return seeding.seed_summary(conn, seed.SOURCE, seed.STALE_BEFORE)
 
-    seed.main()
-    first = summary()
+    first = summary()               # the session fixture already seeded once
     seed.main()
     assert summary() == first
     assert first["providers"] == 40
