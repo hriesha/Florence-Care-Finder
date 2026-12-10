@@ -31,8 +31,8 @@ class Preferences:
     more: tuple[str, ...] = ()        # matters more to her: weight doubles
     less: tuple[str, ...] = ()        # matters less: weight halves
     ignore: tuple[str, ...] = ()      # doesn't matter: weight is zero
-    must: tuple[str, ...] = ()        # without fail
-    max_wait_days: int | None = None  # without fail, an opening within this many days
+    must: tuple[str, ...] = ()        # hard requirements, however she words them
+    max_wait_days: int | None = None  # hard requirement: an opening within this many days
 
     def __post_init__(self) -> None:
         for name in (*self.more, *self.less, *self.ignore):
