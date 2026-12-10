@@ -64,9 +64,9 @@ def test_dana_is_new_to_seattle_and_knows_no_local_providers():
     facts = {key: (value, source) for key, value, source, _quote, _sam in seed.FACTS}
     assert facts["moved_from"] == ("Spokane", "move")
     assert facts["known_local_providers"][0] == "none"
-    # Sam's old orthopedist is history, not a Seattle option to rank.
+    # Sam's old orthopedist is history, not one of the 40 Seattle options.
     providers, _ = build()
-    assert facts["prior_orthopedist"][0] not in {p["name"] for p in providers}
+    assert facts["prior_provider"][0] not in {p["name"] for p in providers}
 
 
 def test_running_twice_changes_nothing(database):
@@ -77,4 +77,12 @@ def test_running_twice_changes_nothing(database):
     first = summary()               # the session fixture already seeded once
     seed.main()
     assert summary() == first
-    assert first["providers"] == 40
+    assert first["providers"] == 40 + len(seed.SPOKANE)
+
+
+def test_the_old_doctor_is_in_the_directory_but_far_from_seattle():
+    spokane = {p["name"]: p for p in seed.spokane_providers()}
+    prior = spokane[seed.PRIOR_ORTHO]
+    assert prior["specialty"] == "pediatric orthopedics" and "neuromuscular scoliosis" in prior["subspecialties"]
+    assert all(p["address"].endswith("Spokane, WA 99204") and p["phone"].startswith("+15095550") for p in spokane.values())
+    assert seed.PRIOR_ORTHO in seed.WELCOME and "Should I start looking" in seed.WELCOME
