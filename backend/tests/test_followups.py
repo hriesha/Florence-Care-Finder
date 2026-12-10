@@ -98,7 +98,7 @@ def test_an_edit_makes_a_new_version_and_yes_approves_only_that_one(conn, family
     assert drafts.outbox(conn, request["id"]) == []        # the edit did not send anything
 
     reply = turn(conn, family, "yes", Extraction(intent="approve"), 3)
-    assert reply.startswith("Sent to Mossgate Children's Bone & Spine. If they haven't answered by Monday, Dec 14")
+    assert reply.startswith("Sent to Mossgate Children's Bone & Spine.\n\nIf they haven't answered by Monday, Dec 14")
     rows = conn.execute("SELECT version, approved_at IS NOT NULL, body FROM drafts "
                         "WHERE care_request_id = %s ORDER BY version", (request["id"],)).fetchall()
     assert [(r[0], r[1]) for r in rows] == [(1, False), (2, True)]
@@ -151,8 +151,9 @@ def test_yes_with_nothing_open_does_nothing(conn, family):
 def test_a_made_up_pick_is_asked_about_not_acted_on(conn, family):
     turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
     reply = turn(conn, family, "ok", Extraction(intent="pick", pick_option=2, pick_quote="the second one"), 1)
-    assert reply.startswith("I can ask an office for an appointment. Should I go with my top pick, Mossgate")
-    assert "or do you want to choose from the list?" in reply and "/shortlist.html?r=" in reply
+    assert reply.startswith("I can ask an office for an appointment. Which one?\n\n"
+                            "1. Mossgate Children's Bone & Spine (my top pick)\n2. ")
+    assert "/shortlist.html?r=" in reply and reply.endswith("Nothing goes out until you've read it and said yes.")
     assert care_requests.open_request(conn, family["id"])["state"] == "shortlisted"
 
 

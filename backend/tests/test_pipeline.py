@@ -102,7 +102,9 @@ def test_find_care_ranks_saves_the_shortlist_and_replies_in_the_thread(conn, fam
     extract = scripted(Extraction(**ORTHO))
     reply = handle_turn(conn, turn, extract, TODAY)
 
-    assert reply.startswith("Top pick: Mossgate Children's Bone & Spine.")
+    assert reply.startswith("Top picks:\n\n1. Mossgate Children's Bone & Spine\n   Lists neuromuscular scoliosis\n"
+                            "   Don't know if they're taking new patients\n\n2. ")
+    assert "\n\n2. " in reply and "\n\n3. " in reply and "\n\n4. " not in reply     # three, spaced out
     request = care_requests.open_request(conn, family["id"])
     assert request["state"] == "shortlisted" and request["specialty"] == "pediatric orthopedics"
     assert f"/shortlist.html?r={request['id']}" in reply
@@ -126,7 +128,7 @@ def test_no_specialty_gets_one_question_then_the_answer_continues_the_same_reque
 
     reply = handle_turn(conn, say(conn, family, "a scoliosis doc", at=T0 + timedelta(minutes=5)),
                         scripted(Extraction(**ORTHO)), TODAY)
-    assert reply.startswith("Top pick:")
+    assert reply.startswith("Top picks:")
     assert care_requests.open_request(conn, family["id"])["id"] == first["id"]
 
 
@@ -161,7 +163,7 @@ def test_unclear_preference_gets_asked_about_instead_of_guessed(conn, family):
 def test_an_unclear_aside_never_holds_up_a_new_search(conn, family):
     reply = handle_turn(conn, say(conn, family, "need a scoliosis doc asap"),
                         scripted(Extraction(**ORTHO, preference_unclear=True)), TODAY)
-    assert reply.startswith("Top pick:")
+    assert reply.startswith("Top picks:")
 
 
 def test_a_corrected_fact_supersedes_the_old_one_and_points_at_its_text(conn, family):
@@ -259,7 +261,7 @@ def test_worker_answers_quiet_bursts_and_leaves_fresh_ones(conn, no_other_bursts
     assert worker.tick(extract, now=T0 + timedelta(seconds=5), quiet=4) == 1
     assert worker.tick(extract, now=T0 + timedelta(seconds=9), quiet=4) == 0
     with connect() as c:
-        assert messages.thread(c, family["id"])[-1]["body"].startswith("Top pick:")
+        assert messages.thread(c, family["id"])[-1]["body"].startswith("Top picks:")
 
 
 def test_worker_apologises_once_when_extraction_fails(conn, no_other_bursts, family):

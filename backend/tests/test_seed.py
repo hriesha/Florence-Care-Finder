@@ -85,4 +85,4 @@ def test_the_old_doctor_is_in_the_directory_but_far_from_seattle():
     prior = spokane[seed.PRIOR_ORTHO]
     assert prior["specialty"] == "pediatric orthopedics" and "neuromuscular scoliosis" in prior["subspecialties"]
     assert all(p["address"].endswith("Spokane, WA 99204") and p["phone"].startswith("+15095550") for p in spokane.values())
-    assert seed.PRIOR_ORTHO in seed.WELCOME and "Should I start looking" in seed.WELCOME
+    assert seed.PRIOR_ORTHO in seed.WELCOME and "1. Find a specialist like them near you" in seed.WELCOME

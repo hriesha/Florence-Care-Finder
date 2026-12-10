@@ -63,10 +63,13 @@ def spokane_providers() -> list[dict]:
 
 # What Florence says after sign-up: the same words the live app would produce from these facts.
 WELCOME = (
-    "Thanks Dana, I've saved that.\n"
-    f"I looked up {PRIOR_ORTHO}: pediatric orthopedics, with a focus on neuromuscular scoliosis and hip dysplasia.\n"
-    "Should I start looking for a specialist like them near you?\n"
-    "I can also put together a starter checklist for getting Sam set up here; just say checklist."
+    "Thanks Dana, I've saved that.\n\n"
+    f"I looked up {PRIOR_ORTHO}.\n"
+    "They're pediatric orthopedics, with a focus on neuromuscular scoliosis and hip dysplasia.\n\n"
+    "What should I start with?\n\n"
+    "1. Find a specialist like them near you\n"
+    "2. Make a starter checklist for Sam\n\n"
+    "Reply 1 or 2."
 )
 
 # Facts need a source, so the profile comes from two texts Dana "sent" when she signed up.

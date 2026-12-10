@@ -46,9 +46,9 @@ def test_naming_the_old_doctor_gets_research_and_an_offer_not_a_shrug(conn, fami
         QuotedFact(key="moved_from", value="Spokane", quote="moved from spokane"),
         QuotedFact(key="prior_provider", value="Emberwillow", quote="he saw emberwillow there")])
     reply = turn(conn, family, "we just moved from spokane, he saw emberwillow there", ex)
-    assert f"I looked up {PRIOR}: pediatric orthopedics, with a focus on neuromuscular scoliosis and hip dysplasia." in reply
-    assert "Should I start looking for a specialist like them near you?" in reply
-    assert "just say checklist" in reply
+    assert f"I looked up {PRIOR}.\nThey're pediatric orthopedics, with a focus on neuromuscular scoliosis and hip dysplasia." in reply
+    assert reply.endswith("What should I start with?\n\n1. Find a specialist like them near you\n"
+                          "2. Make a starter checklist for Sam\n\nReply 1 or 2.")
     assert care_requests.open_request(conn, family["id"]) is None        # offered, not started
     assert checklists.get(conn, family["id"]) is None                    # and no checklist she didn't ask for
 
@@ -58,13 +58,13 @@ def test_an_old_doctor_we_cannot_find_is_said_plainly(conn, family):  # noqa: F8
                                                       quote="dr nobody clinic")])
     reply = turn(conn, family, "he used to go to dr nobody clinic", ex)
     assert "I couldn't find Dr Nobody Clinic in my directory" in reply
-    assert "Should I start looking for specialists near you?" in reply
+    assert "1. Find specialists near you\n2. Make a starter checklist" in reply
 
 
 def test_yes_to_the_offer_starts_with_the_old_doctors_specialty(conn, moved):
     reply = turn(conn, moved, "yes please", Extraction(intent="approve"))
-    assert reply.startswith(f"Starting with pediatric orthopedics, since that's what {PRIOR} was.\nTop pick: Mossgate")
-    assert f"Like {PRIOR}, they focus on neuromuscular scoliosis." in reply
+    assert reply.startswith(f"Starting with pediatric orthopedics, since that's what {PRIOR} was.\n\nTop picks:\n\n1. Mossgate")
+    assert f"\n\nSame focus as {PRIOR}: 1, 2, 3.\n\n" in reply
     request = care_requests.open_request(conn, moved["id"])
     assert request["specialty"] == "pediatric orthopedics" and request["state"] == "shortlisted"
     top = care_requests.current_shortlist(conn, request["id"])[0]
