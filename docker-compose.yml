@@ -1,3 +1,4 @@
+# `docker compose up` runs everything. `make up` starts only the database, for local development.
 services:
   db:
     image: postgres:16
@@ -6,8 +7,34 @@ services:
       POSTGRES_PASSWORD: florence
       POSTGRES_DB: florence
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U florence"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://florence:florence@db:5432/florence
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}      # from your shell, or from a .env file next to this one
+      BURST_QUIET_SECONDS: "4"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    command: ["python", "-m", "http.server", "5173", "--directory", "/app/web", "--bind", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - api
+
 volumes:
   pgdata:
