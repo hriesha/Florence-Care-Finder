@@ -1,4 +1,4 @@
-.PHONY: up down setup migrate seed dev test eval
+.PHONY: up down setup migrate seed reset dev test eval
 
 up:
 	docker compose up -d db
@@ -16,7 +16,12 @@ migrate:
 seed:
 	cd backend && .venv/bin/python ../scripts/seed.py
 
+reset:
+	cd backend && .venv/bin/python ../scripts/reset.py
+
 dev:
+	@trap 'kill 0' INT TERM EXIT; \
+	python3 -m http.server 5173 --directory web --bind 127.0.0.1 & \
 	cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
 
 test:
