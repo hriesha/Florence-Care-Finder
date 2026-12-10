@@ -20,6 +20,8 @@ STILL_WAITING = "The draft is still waiting. Say yes to send it, or tell me what
 CHANGE_HOW = ("What would you change? Tell me in your own words and I'll add it, "
               "or pick a different office from the list.")
 WHICH_ONE = "Which one? Reply with its number on the list or its name."
+CAN_ASK = "I can ask an office for an appointment."
+STILL_HERE = "Your options are still here."
 PARKED = "Okay, I've set this aside and won't nudge you about it. Text me when you want to pick it back up."
 
 
@@ -38,12 +40,23 @@ def _prior_specialty(conn: psycopg.Connection, request: dict) -> str | None:
     return prior["specialty"] if prior else None
 
 
+def which_one(conn: psycopg.Connection, request: dict, lead: str) -> str:
+    """She wants to go ahead but hasn't said with whom: offer the top pick or the list."""
+    shortlist = care_requests.current_shortlist(conn, request["id"])
+    if not shortlist:
+        return WHICH_ONE
+    top = providers.get_provider(conn, shortlist[0]["provider_id"])
+    link = f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist.html?r={request['id']}"
+    return (f"{lead} Should I go with my top pick, {top['name']}, or do you want to choose from the list? {link}\n"
+            "Nothing goes out until you've read it and said yes.")
+
+
 def pick(conn: psycopg.Connection, request: dict, option: int | None, message_id) -> str:
     """Dana chose an option. Write the request to that office and ask before sending."""
     shortlist = care_requests.current_shortlist(conn, request["id"])
     row = next((r for r in shortlist if r["rank"] == option), None)
     if row is None:
-        return WHICH_ONE
+        return which_one(conn, request, CAN_ASK)
     provider = providers.get_provider(conn, row["provider_id"])
     if not provider["email"]:
         return f"I don't have an email for {provider['name']}, so I can't send them a request. Want a different one?"

@@ -151,7 +151,8 @@ def test_yes_with_nothing_open_does_nothing(conn, family):
 def test_a_made_up_pick_is_asked_about_not_acted_on(conn, family):
     turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
     reply = turn(conn, family, "ok", Extraction(intent="pick", pick_option=2, pick_quote="the second one"), 1)
-    assert reply == care.WHICH_ONE
+    assert reply.startswith("I can ask an office for an appointment. Should I go with my top pick, Mossgate")
+    assert "or do you want to choose from the list?" in reply and "/shortlist.html?r=" in reply
     assert care_requests.open_request(conn, family["id"])["state"] == "shortlisted"
 
 

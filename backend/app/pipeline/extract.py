@@ -78,7 +78,10 @@ required, matters more or less, or doesn't matter.
 - explain_ranking: she asks how or why Florence ranked the options.
 - pick: she chooses one of the options Florence showed. Set pick_option to that option's \
 number from the context ("the first one" is 1; a name matches the option with that name) and \
-pick_quote to her words. If you can't tell which option, leave pick_option empty.
+pick_quote to her words. "the top pick", "your pick" or "the top one" is option 1. If she \
+asks to book, make or take an appointment, or to go ahead, while options are showing and \
+doesn't say which one, that is still pick: leave pick_option empty. If you can't tell which \
+option, leave pick_option empty.
 - approve: she says yes to whatever Florence last offered: sending the draft that is waiting, \
 a follow-up, or starting to look for specialists.
 - make_checklist: she asks for the starter checklist or to-do list Florence offered.

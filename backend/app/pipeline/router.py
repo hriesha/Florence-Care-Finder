@@ -159,6 +159,9 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
         reply = care.STILL_WAITING
     elif ex.intent == "smalltalk":
         reply = ANYTIME
+    elif request and request["state"] == "shortlisted":
+        # Unclear text while options are showing: point back at them, don't start over.
+        reply = care.which_one(conn, request, care.STILL_HERE)
     else:
         reply = FALLBACK
 
