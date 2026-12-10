@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-from app.matching.preferences import DEFAULT_WEIGHTS, Preferences, describe, weights_for
-from app.matching.rank import explain, rank, summarize
+from app.matching.preferences import ASK, DEFAULT_WEIGHTS, Preferences, describe, weights_for
+from app.matching.rank import explain, rank, summarize, thread_text
 from app.matching.score import score
 from test_matching import NEED, OLD, TODAY, part, provider
 
@@ -96,3 +96,39 @@ def test_describe_tells_dana_the_order_and_that_she_can_change_it():
 def test_preferences_load_from_a_plain_dict():
     prefs = Preferences.from_dict({"must": ["condition"], "max_wait_days": 1, "ignore": ["distance"]})
     assert prefs == Preferences(must=("condition",), max_wait_days=1, ignore=("distance",))
+
+
+def test_default_reply_is_suggestions_first_then_one_short_question():
+    ranked = rank(NEED, [provider(name="Top"), provider(name="Second", next_opening_days=80)], TODAY)
+    text = thread_text(ranked, link="https://florence.example/s/1")
+    lines = text.split("\n")
+    assert lines[0].startswith("Top pick: Top. Lists neuromuscular scoliosis, takes Fernleaf Health PPO.")
+    assert lines[1] == "1 more, with the details on each: https://florence.example/s/1"
+    assert lines[-1] == ASK
+    assert "of 100" not in text and "/100" not in text      # no weights or scores in the thread
+    assert len(text) < 320
+
+
+def test_reply_after_she_states_preferences_confirms_them_instead_of_asking_again():
+    prefs = Preferences(must=("condition",), max_wait_days=1, ignore=("distance",))
+    ranked = rank(NEED, [provider(next_opening_days=1)], TODAY, prefs=prefs)
+    text = thread_text(ranked, prefs)
+    assert ASK not in text
+    assert "must: treats the condition; must: can see you within 24 hours; not counting how close they are" in text
+
+
+def test_reply_leads_with_the_bad_news_when_no_must_can_be_confirmed():
+    prefs = Preferences(max_wait_days=1)
+    ranked = rank(NEED, [provider(next_opening_days=None, next_opening_verified_at=None)], TODAY, prefs=prefs)
+    text = thread_text(ranked, prefs)
+    assert text.startswith("No one I can confirm")
+    assert "Don't know how long the wait is" in text
+    assert "Closest I have:" in text and "Top pick" not in text
+
+
+def test_match_as_dict_carries_the_breakdown_for_the_dropdown():
+    d = score(NEED, provider(accepted_plans=None, accepted_plans_verified_at=None), TODAY).as_dict()
+    assert d["name"] == "Testwick Pediatric Orthopedics"
+    assert {b["criterion"] for b in d["breakdown"]} == set(DEFAULT_WEIGHTS)
+    assert all({"points", "max", "reason", "status"} <= set(b) for b in d["breakdown"])
+    assert d["unknowns"][0]["field"] == "accepted_plans"
