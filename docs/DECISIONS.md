@@ -25,3 +25,7 @@ Cost: one extra tap after edits.
 ## 6. Facts carry a source
 Facts carry a source so EHR data (FHIR) can land in the same table later, marked as EHR-sourced and ranked above what Dana typed. Not built.
 Cost: every fact write has to name its source, even in the seed.
+
+## 7. Dana can change the ranking
+Florence tells Dana how it weighs things and she can say what matters more, less or not at all; the weights shift. A must is a hard line: a fresh no drops the provider, but unknown or old info keeps it on the list marked "can't confirm" instead of guessing either way.
+Cost: a strict must can come back with nobody confirmed, so Florence has to offer to ask the offices.
