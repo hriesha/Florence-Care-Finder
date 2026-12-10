@@ -2,25 +2,33 @@
 import psycopg
 from psycopg.rows import dict_row
 
-_COLUMNS = """d.id, d.care_request_id, d.version, d.kind, d.to_address, d.subject, d.body,
+_COLUMNS = """d.id, d.care_request_id, d.version, d.kind, d.made_by, d.to_address, d.subject, d.body,
               d.fact_ids, d.approved_at, d.created_at, o.sent_at"""
 
 
 def create_draft(conn: psycopg.Connection, request_id, kind: str, to_address: str,
-                 subject: str, body: str, fact_ids: list) -> dict:
+                 subject: str, body: str, fact_ids: list, made_by: str = "template") -> dict:
     """Add the next version. Earlier versions stay; only the newest can be approved."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            INSERT INTO drafts (care_request_id, version, kind, to_address, subject, body, fact_ids)
-            SELECT %(r)s, coalesce(max(version), 0) + 1, %(kind)s, %(to)s, %(subject)s, %(body)s, %(facts)s
+            INSERT INTO drafts (care_request_id, version, kind, made_by, to_address, subject, body, fact_ids)
+            SELECT %(r)s, coalesce(max(version), 0) + 1, %(kind)s, %(by)s, %(to)s, %(subject)s, %(body)s, %(facts)s
             FROM drafts WHERE care_request_id = %(r)s
             RETURNING id, version, kind, to_address, subject, body
             """,
-            {"r": request_id, "kind": kind, "to": to_address, "subject": subject,
+            {"r": request_id, "kind": kind, "by": made_by, "to": to_address, "subject": subject,
              "body": body, "facts": fact_ids},
         )
         return cur.fetchone()
+
+
+def florence_already_revised(conn: psycopg.Connection, request_id, kind: str) -> bool:
+    """Has Florence already had her one go at rewording this kind of draft?"""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM drafts WHERE care_request_id = %s AND kind = %s AND made_by = 'florence')",
+        (request_id, kind),
+    ).fetchone()[0]
 
 
 def latest_draft(conn: psycopg.Connection, request_id) -> dict | None:
