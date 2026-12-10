@@ -10,7 +10,7 @@ These came from using the app by hand or from the evals, not from planning.
 |---|---|
 | The first reply explained the ranking weights. Too much for a tired parent. | Suggestions first, one short question after. Weights and scores only if she asks, or behind a dropdown on the options page. |
 | A hard requirement only counted if she used strong words. | Any firm wording is a must ("only ones taking new patients"). Soft wording ("closer would be nice") just counts for more. |
-| "Change it" got the same draft and the same question again. | Florence makes one shorter version on her own. If that's still wrong she asks "what would you change?". |
+| "Change it" got the same draft and the same question again. | Florence makes one shorter version on its own. If that's still wrong it asks "what would you change?". |
 | The welcome said "text me whenever". | Florence looks up the old doctor and asks what to start with: find a specialist like them, or make a starter checklist. |
 | "Take appointment" with options on screen got "What are you looking for?". | Florence lists the options again and asks which one. Any unclear text while options are showing points back at them. |
 | Texts were wordy and crowded. | Numbered lists, a blank line between blocks, three options with two short lines each, every line under 60 characters. A bare number is a valid reply. |
@@ -18,6 +18,7 @@ These came from using the app by hand or from the evals, not from planning.
 | Texts that changed two things at once lost one of them (found with the real model). | The model returns one change per phrase and the code merges them into what she'd already said. |
 | A misspelled plan name was "corrected" by guesswork. | The model is shown the plan names in the directory. If hers isn't clearly one of them, her spelling is kept. |
 | "zip is 9815" got a generic reply. | A value that can't be right isn't stored or repaired. Florence asks for it again. |
+| The office said "by Friday" and Florence planned to check in on Monday. | The check-in moves to that afternoon, and Florence names the next best office Dana can call meanwhile. |
 | "Send it as though I wrote it" got a shorter version still signed by the assistant. | The model rewords the draft in her voice, first person, signed with her name, not shorter unless asked. Kept only if every fact survived and no new number appeared. |
 
 ## Matching
@@ -42,7 +43,7 @@ These came from using the app by hand or from the evals, not from planning.
 
 - Texts sent within 4 seconds of each other are read as one turn and get one reply.
 - If the family has one child, a request is assumed to be about that child.
-- With no specialty named and no old doctor on file, Florence asks one question. With an old doctor on file, she starts with that specialty and says so.
+- With no specialty named and no old doctor on file, Florence asks one question. With an old doctor on file, it starts with that specialty and says so.
 - A new fact during a search (new zip, new plan) re-ranks the list without being asked.
 - "Is that a must?" is only asked when ranking is all she wrote. A new search never waits on it.
 - A different specialty while a search is open starts a new request.
@@ -67,7 +68,7 @@ These came from using the app by hand or from the evals, not from planning.
 - The old doctor is named only in a request to the same kind of specialist.
 - Check-in with Dana is 3 days after sending at 10:00 her time. Weekends roll to Monday.
 - No check-in between 21:00 and 08:00. It moves to when quiet hours end.
-- If Dana says when the office promised to get back, the check-in moves to 4pm on that day (a weekend day rolls to Monday; a time already gone becomes the next working morning), replacing the three-day one. Florence also names the next best option on her list with a phone number, and contacts nobody. No day given gets one question. After the one follow-up has gone, a promised day changes nothing.
+- If Dana says when the office promised to get back, the check-in moves to 4pm on that day (a weekend day rolls to Monday; a time already gone becomes the next working morning), replacing the three-day one. Florence also names the next best option on its list with a phone number, and contacts nobody. No day given gets one question. After the one follow-up has gone, a promised day changes nothing.
 - One follow-up email per request, ever. After that Florence only reports what the office says.
 - "Not now" sets the request aside and cancels pending check-ins.
 - An office "no" puts the request back to the options and offers the next one.
@@ -87,4 +88,10 @@ These came from using the app by hand or from the evals, not from planning.
 - The seed is fixed to one date (2026-12-10) so "stale" means the same thing on every run.
 - Over half the providers have "taking new patients" unknown. That's how the random seed fell; it was left in because it makes the unknown handling visible.
 - Evals use the real model and check hard outcomes only: request state, what's in the outbox, facts on file, phrases in the reply. Nothing is graded by a model.
-- A full eval run is about 55 model calls and under a dollar.
+- A full eval run is 24 scenarios, about 62 model calls and $1.22. The last run passed 24 of 24.
+
+## Demo
+
+- Office replies and the passing of days are buttons in a "Demo controls" panel, labelled as not part of the product.
+- "Start over" wipes the thread back to sign-up and needs a second click, so a stray click can't wipe a demo.
+- The walkthrough video is a screen recording of the live app, with slower stretches sped up.
