@@ -7,7 +7,7 @@ down:
 	docker compose down
 
 setup:
-	cd backend && python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+	cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 	$(MAKE) migrate seed
 
 migrate:
