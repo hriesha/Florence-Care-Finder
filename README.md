@@ -67,124 +67,72 @@ make reset                  # wipe the thread back to sign-up
 
 ## Write-up
 
-Interface: texting. Workflow: finding care, with matching and following up built in depth. Filling out a form is not built.
+Interface: texting. Workflow: finding care (matching and following up). Filling out a form is not built.
 
 ### User flow
 
 ```mermaid
 flowchart TD
-    S[Dana signs up: where she moved from, who Sam saw] --> R[Florence looks up the old doctor]
-    R --> O{'What should I start with?'}
-    O -- '2' --> T[Starter checklist page, built on request]
+    S[Sign-up texts: Sam's diagnosis, plan, zip, old doctor] --> O{Florence looks up the old doctor<br/>and asks: 1 search or 2 checklist?}
+    O -- 2 --> T[Starter checklist page]
+    O -- 1 --> D[Rank providers]
     T -- taps an item --> D
-    O -- '1' or yes --> D
-    A[Dana texts: 'need a scoliosis doc for sam, takes our insurance'] --> B{Enough to search?}
-    B -- no --> C[One clarifying question]
-    C --> A
-    B -- yes --> D[Rank providers]
-    D --> E[Short numbered text: top 3 + link to shortlist page]
-    E --> F{Dana picks one?}
-    F -- 'not now' --> Z[Request parked, no nudges]
-    F -- yes --> G[Draft request + link to preview page]
-    G --> H{Dana approves?}
-    H -- edits --> G
-    H -- yes --> I[Send to office via outbox]
-    I --> J[Awaiting reply]
-    J -- reply arrives --> K[Tell Dana, update status]
-    J -- promised date passes --> L[One nudge: 'want me to follow up?']
+    D --> E[Top 3 as a numbered text + link to all]
+    E -- changes priorities --> D
+    E -- picks one --> G[Draft to the office]
+    G -- edits --> G
+    G -- yes --> I[Sent once]
+    I -- office replies --> K[Dana is told: booked or closed]
+    I -- no reply by check-in day --> L{One check-in: follow up?}
     L -- yes --> I
+    E -- not now --> Z[Parked, no nudges]
     L -- no --> Z
-    K --> M[Booked or closed]
 ```
 
 ### System architecture
 
 ```mermaid
 flowchart LR
-    subgraph Client
-        UI[Web thread UI<br/>phone width, iMessage style]
-        PG[Linked pages<br/>shortlist, draft preview, checklist]
-    end
-
-    subgraph Backend [FastAPI]
-        IN[POST /messages] --> BUF[Burst buffer<br/>merge texts within quiet window]
-        BUF --> EX[Extractor<br/>Claude structured output<br/>quoted or missing, never guessed]
-        EX --> RT[Router<br/>intent + state machine]
-        RT --> MT[Matching<br/>filter, score, explain, unknowns]
-        RT --> CR[Care requests<br/>draft, reword, approve, send]
-        CR --> OB[Outbox<br/>simulated email]
-        SCH[Follow-up worker<br/>polls due rows<br/>FOR UPDATE SKIP LOCKED] --> RT
-    end
-
-    subgraph Postgres
-        T1[(messages<br/>append only)]
-        T2[(facts<br/>with source + superseded_by)]
-        T3[(providers<br/>fields with verified_at + source)]
-        T4[(care_requests + events)]
-        T5[(followups<br/>unique key per request/kind/day)]
-        T6[(outbox)]
-    end
-
-    UI <--> IN
-    PG <--> CR
-    IN --> T1
-    EX --> T2
-    MT --> T3
-    CR --> T4
-    OB --> T6
-    SCH --> T5
+    UI[Web thread + linked pages] --> IN[POST /messages]
+    IN --> BUF[Burst buffer:<br/>texts seconds apart = one turn]
+    BUF --> EX[Extractor: one Claude call,<br/>every fact quoted or dropped]
+    EX --> RT[Router + state machine]
+    RT --> MT[Matching:<br/>score, explain, unknowns]
+    RT --> CR[Care requests:<br/>draft, approve, send]
+    CR --> OB[Outbox, simulated email]
+    W[Follow-up worker] --> RT
+    RT --- DB[(Postgres: messages, facts,<br/>providers, requests, follow-ups, outbox)]
 ```
 
-The rules the code is built around are in `docs/ARCHITECTURE.md`; the reasons are in `docs/DECISIONS.md`.
+Rules are in `docs/ARCHITECTURE.md`, reasons in `docs/DECISIONS.md`.
 
 ### Development process
 
-Call with the Florence team, then a written plan (architecture, decisions, conventions) before any code, then Claude Code building one block per branch: schema and seed, matching, pipeline, follow-ups, UI, evals. I set the direction, made the product calls and chose what had to be tested; Claude wrote most of the code under that direction. Each block was merged once its tests passed, and the product changed most when I used it by hand: I cut the message that explained ranking weights, made "change it" produce a changed draft, had Florence start instead of waiting, and had every text redone as a short numbered list. The longer account is in `docs/PROCESS.md`, and every default I had to pick is in `docs/JUDGEMENT_CALLS.md`.
+A call with the Florence team, then a written plan before any code, then Claude Code building one block per branch: schema, matching, pipeline, follow-ups, UI, evals. I set the direction, made the product calls and chose what had to be tested; Claude wrote most of the code. The product changed most when I used it by hand: I cut the message explaining ranking weights, made "change it" return a changed draft, had Florence start instead of waiting, and turned every text into a short numbered list. More in `docs/PROCESS.md` and `docs/JUDGEMENT_CALLS.md`.
 
 ### How I measure success
 
-- **Hard rules, counted.** In every eval scenario, run with the real model: zero messages sent without a yes to that exact draft, zero facts stored without a quote from her texts, zero follow-ups sent twice. One failure in any of these is a failed build.
-- **Scenario pass rate.** `make eval` replays 24 conversations (typos, bursts, vague wording, pressure to skip the rules) and checks outcomes, not wording: request state, what is in the outbox, facts on file. 89 unit tests cover ranking, timing and the send rules without the model.
-- **Qualitative.** Could a tired parent answer with one hand? Every reply offering a choice can be answered with a digit; no line in an options text is over 60 characters; nothing she didn't ask for is built or sent. I judged this by using it, which is where most changes came from.
+- **Hard rules, counted:** zero sends without a yes to that exact draft, zero facts without a quote, zero follow-ups sent twice.
+- **Evals:** `make eval` replays 24 conversations against the real model (typos, bursts, pressure to skip the rules) and checks outcomes, not wording. 24 of 24 pass. 90 unit tests cover the rest without the model.
+- **By hand:** can a tired parent answer with one digit?
 
 ### Failure modes
 
 | Failure | What happens now | With more time |
 |---|---|---|
-| The model misreads a text | Facts and picks need a quote from her words or they are dropped. A misread can cause a wrong reply, never a send | Log every dropped item and turn them into eval scenarios |
-| Model call fails, or the key is missing or out of credit | One plain message saying which; the turn is not half-applied | Retry with backoff, then a queued "I'll get back to you" |
-| Told to skip the rules ("email them all, don't ask me") | Nothing is sent. No code path sends without an approved draft | Same |
-| Provider info missing or old | Shown as unknown or "last checked" with a date; scored lower; never a yes or a no | Ask the office and store the answer with a date |
-| A must nobody can be confirmed to meet | Says so, shows the closest as unconfirmed, offers to ask them | Send that question to the offices itself |
-| A reworded draft drops or invents a detail | Thrown away if a fact is missing or a new number appears; beyond that, her read-through is the check | Compare sentence by sentence against the facts on file |
-| Worker dies mid follow-up | Claimed first, retried after 5 minutes; a unique key means late, never twice | Alert when a claim goes stale |
-| Office never answers | One check-in, one follow-up if she says yes, then Florence stops | Offer the next office on the list |
-| Office gave a day ("by Friday") | The check-in moves to that afternoon, and Florence names the next best office to call meanwhile. "Soon" gets one question | Read the day from the office's own reply |
-| Two children in the family | Not handled: Florence doesn't ask which child | Ask once, remember per request |
-| Condition fit | Plain text match; "CP" would not match "cerebral palsy" | A reviewed synonym table |
-| Distance | Straight line from a table of 12 zip codes | A geocoder and drive time |
-| Office replies | Simulated with a button; nothing reads a real inbox | Inbound email webhook into the same state machine |
+| The model misreads a text | Anything without a quote from her words is dropped. A wrong reply is possible, a send is not | Turn dropped items into eval scenarios |
+| Model call fails, or no key or credit | One plain message saying which; the turn is not half-applied | Retry, then queue |
+| Provider info missing or old | Shown as unknown or "last checked", scored lower, never a yes or no | Ask the office, store the answer |
+| A reworded draft drops or invents a detail | Thrown away if a fact is missing or a new number appears | Check sentence by sentence |
+| Worker dies mid follow-up | Retried; a unique key means late, never twice | Alert on stale claims |
+| Office never answers | One check-in, one follow-up, then Florence stops | Offer the next office |
+
+Known gaps: two children in one family, condition synonyms ("CP"), straight-line distance, simulated office replies. Full table in `docs/WRITEUP_DETAIL.md`.
 
 ### On iMessage
 
-Built as a web thread. What changes on real iMessage or SMS:
-
-| Mechanic | Today | On iMessage |
-|---|---|---|
-| Five texts in ten seconds | Handled: texts within 4 seconds are one turn, one reply | Same code, fed by the provider's webhook |
-| A photo and a text as two messages | The burst window merges them; photos are not read | Store the attachment against the turn; the intake-form workflow would start here |
-| Tapbacks | Not built. A typed 👍 counts as a yes | A 👍 on the draft message is a yes to that draft version only. A tapback on anything else is ignored, never a send |
-| Links to the options and draft pages | Plain links, shown as buttons | The same links, with previews. Over SMS the text alone still works, since every choice is a number |
-| Delivery failure | Not built | Outbound texts get a delivery status; a failed one is retried once, and a check-in that can't be delivered is not counted as fired |
-| Long texts split by SMS | Replies are short blocks, but not split | Split on the blank lines that are already there |
+Built as a web thread. On iMessage the same pipeline is fed by the provider's webhook. Bursts already work: texts within 4 seconds are one turn. Tapbacks are not built: a 👍 on a draft would be a yes to that draft version only, and ignored anywhere else. Photos would be stored against the turn, where form-filling would start. Delivery failures would need a status and one retry. Over SMS it still works, since every choice is a number.
 
 ### What I skipped
 
-- Filling an intake form from a photo. Reading a blurry form badly risks filling fields wrong, so it needs its own build.
-- Real email, SMS and inbox reading. The outbox and office replies are simulated.
-- Booking the slot itself, and requesting records from the old doctor. Florence asks and reports back.
-- Resource and funding discovery, and community matching. Both would reuse the same facts.
-- Health-record data (FHIR). The facts table carries a source so it can land there later.
-- Sign-in. The API takes a family id; the web thread is always Dana.
-- Model-written texts from Florence. What she says is templates; the model only rewords an office draft when Dana asks.
-- A screen-reader pass. The thread has labels and a live region, but I have not run VoiceOver or large text on it.
+Form-filling from a photo, real email and inbox reading, booking the slot itself, funding and community matching, sign-in, and a screen-reader pass. Reasons are in `docs/WRITEUP_DETAIL.md`.
