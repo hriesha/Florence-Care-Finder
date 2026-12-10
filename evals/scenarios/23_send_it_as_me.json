@@ -1,0 +1,12 @@
+{
+  "checks": "Asked to send it as her, not as an assistant, Florence rewords the draft in her voice. Facts stay, nothing is sent.",
+  "steps": [
+    {"say": "need a scoliosis doc for sam", "expect": {"state": "shortlisted"}},
+    {"say": "1", "expect": {"state": "drafted", "draft_version": 1}},
+    {"say": "no i don't want it to go as an assistant sending it, send it as though i wrte it",
+     "expect": {"state": "drafted", "draft_version": 2, "outbox": 0, "reply_has": ["new version"],
+                "reply_lacks": ["shorter version"],
+                "draft_has": ["Fernleaf Health PPO", "neuromuscular scoliosis", "Emberwillow"],
+                "draft_lacks": ["assistant", "Florence"]}}
+  ]
+}

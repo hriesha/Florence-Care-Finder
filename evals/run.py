@@ -197,6 +197,11 @@ class Run:
                 fail(f"outbox should hold {want}, holds {len(detail['outbox'] if detail else [])}")
             elif name == "draft_version" and (detail["draft"] or {}).get("version") != want:
                 fail(f"draft version should be {want}, is {(detail['draft'] or {}).get('version')}")
+            elif name in ("draft_has", "draft_lacks"):
+                body = ((detail or {}).get("draft") or {}).get("body", "").lower()
+                for piece in want:
+                    if (piece.lower() in body) != (name == "draft_has"):
+                        fail(f"draft should {'contain' if name == 'draft_has' else 'not contain'} {piece!r}")
             elif name == "facts":
                 for key, value in want.items():
                     if known.get(key) != value:
