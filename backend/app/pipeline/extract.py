@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 MODEL = "claude-opus-5-5"
 
-Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "not_now", "other"]
+Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "not_now", "smalltalk", "other"]
 Specialty = Literal["pediatric orthopedics", "pediatric neurology", "pediatric physical therapy", "orthotics"]
 FactKey = Literal["age", "diagnosis", "insurance_plan", "zip"]
 Criterion = Literal["condition", "insurance", "accepting_new", "wait", "distance", "parent_notes"]
@@ -28,13 +28,13 @@ class QuotedFact(BaseModel):
     quote: str = Field(description="The exact words from the texts this value was read from.")
 
 
-class RankingPreferences(BaseModel):
-    more: list[Criterion] = []
-    less: list[Criterion] = []
-    ignore: list[Criterion] = []
-    must: list[MustCriterion] = []
-    max_wait_days: int | None = None
-    quote: str = Field(description="The exact words from the texts where she said this.")
+class PreferenceChange(BaseModel):
+    """One thing she said about ranking. Code applies these to the preferences already on the search."""
+    criterion: Criterion
+    weight: Literal["must", "more", "less", "ignore", "normal"]
+    max_wait_days: int | None = Field(
+        description="Only for a must on wait: the longest wait she'll accept, in whole days. Otherwise null.")
+    quote: str = Field(description="The exact words from one text where she said this.")
 
 
 class Extraction(BaseModel):
@@ -43,7 +43,7 @@ class Extraction(BaseModel):
     specialty_quote: str | None = Field(
         None, description="The exact words that say what kind of specialist she wants.")
     facts: list[QuotedFact] = []
-    preferences: RankingPreferences | None = None
+    preference_changes: list[PreferenceChange] = []
     preference_unclear: bool = False
 
 
@@ -71,7 +71,8 @@ required, matters more or less, or doesn't matter.
 - pick: she chooses one of the options Florence showed.
 - approve: she says yes to sending a draft.
 - not_now: she wants to stop or pause.
-- other: anything else.
+- smalltalk: thanks, ok, a greeting; nothing to act on.
+- other: anything else, including a text that only tells Florence a fact.
 A text that asks for care and also states a requirement is find_care, with preferences filled in.
 
 specialty: only when her words point at one of the allowed kinds. A scoliosis or spine or \
@@ -82,16 +83,21 @@ facts: things she states about the child or family in this turn. value is the cl
 value (zip as five digits, age as a number, the plan's name). Skip anything already on file \
 with the same value. If she corrects a fact on file, report the new value.
 
-preferences, how she wants the options ranked. Return the complete updated set: start from \
-the current search's preferences in the context and apply what she said.
-- must: a firm requirement, however she words it ("has to", "only", "needs to", "won't go \
-anywhere that doesn't"). A firm limit on how soon they can see the child goes in \
-max_wait_days as whole days, so "within 24 hours" or "tomorrow" is 1 and "this week" is 7.
-- more / less: something counts for more or less but isn't a dealbreaker ("sooner is \
-better", "I'd rather not drive far").
-- ignore: she says it doesn't matter ("I don't care how far").
-If you can't tell whether she means a firm requirement or a preference, leave it out of the \
-lists and set preference_unclear to true. Leave preferences empty if she says nothing about ranking.
+preference_changes, what she says in this turn about how to rank the options. One entry per \
+thing she says, and she often says several across separate texts; capture every one. Report \
+only what this turn says; code merges it with the preferences already on the search.
+- criterion: condition (treats the child's condition), insurance (takes their plan), \
+accepting_new (taking new patients), wait (how soon they can be seen), distance (how close), \
+parent_notes (what other parents say).
+- weight "must": a firm requirement, however she words it ("has to", "only", "needs to", \
+"can't be more than", "won't go anywhere that doesn't"). For a must on wait, max_wait_days is \
+the limit in whole days: "within 24 hours" or "tomorrow" is 1, "this week" is 7.
+- weight "more" or "less": it counts for more or less but isn't a dealbreaker ("sooner is \
+better", "soon would be good", "I'd rather not drive far").
+- weight "ignore": she says it doesn't matter ("I don't care how far").
+- weight "normal": she takes back something she said before.
+If you can't tell whether she means a firm requirement or a softer preference, leave that \
+entry out and set preference_unclear to true.
 
 Every quote must be copied character for character from this turn's texts, typos included. \
 Code checks each quote against the texts and discards anything that doesn't match."""
@@ -149,12 +155,37 @@ def verify(ex: Extraction, text: str) -> tuple[Extraction, list[str]]:
     if specialty and not quoted(specialty_quote, text):
         dropped.append("specialty")
         specialty, specialty_quote = None, None
-    preferences = ex.preferences
-    if preferences and not quoted(preferences.quote, text):
-        dropped.append("preferences")
-        preferences = None
+    changes = []
+    for change in ex.preference_changes:
+        if quoted(change.quote, text):
+            changes.append(change)
+        else:
+            dropped.append(f"preference {change.criterion}")
     clean = ex.model_copy(update={
         "facts": facts, "specialty": specialty, "specialty_quote": specialty_quote,
-        "preferences": preferences,
+        "preference_changes": changes,
     })
     return clean, dropped
+
+
+def apply_changes(current: dict, changes: list[PreferenceChange]) -> dict:
+    """Merge this turn's changes into the preferences on the search. The last word on a criterion wins."""
+    lists = {name: [c for c in current.get(name) or []] for name in ("more", "less", "ignore", "must")}
+    max_wait = current.get("max_wait_days")
+    for change in changes:
+        for members in lists.values():
+            if change.criterion in members:
+                members.remove(change.criterion)
+        if change.criterion == "wait":
+            max_wait = None
+        weight = change.weight
+        if weight == "must" and change.criterion == "wait":
+            if change.max_wait_days is not None:
+                max_wait = change.max_wait_days
+                continue
+            weight = "more"                  # a must on wait with no number can't be enforced
+        if weight == "must" and change.criterion not in ("condition", "insurance", "accepting_new"):
+            weight = "more"                  # no hard rule exists for this one yet; count it for more
+        if weight != "normal":
+            lists[weight].append(change.criterion)
+    return {**lists, "max_wait_days": max_wait}
