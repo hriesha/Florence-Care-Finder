@@ -11,12 +11,17 @@ from app.pipeline.extract import CHILD_FACTS, Extraction, Extractor, apply_chang
 from app.care import checklist, research
 from app.care import service as care
 from app.store import care_requests, drafts, facts, families, messages
-from app.store.providers import providers_by_specialty
+from app.store.providers import known_plans, providers_by_specialty
 
 ASK_SPECIALTY = ("What kind of specialist are you looking for? "
                  "I can search orthopedics, neurology, physical therapy and orthotics.")
 ASK_MUST = "Is that a must, or just something you'd prefer?"
 NOTED = "Got it, I've noted that."
+SAY_AGAIN = {
+    "zip": "That zip doesn't look like five digits. Can you send it again?",
+    "age": "I didn't catch the age. Can you send it again?",
+}
+SAY_AGAIN_DEFAULT = "I didn't catch that last detail. Can you send it again?"
 UPDATED = "Got it, I've updated that and re-checked the list."
 ANYTIME = "Anytime. I'm here when you need me."
 NOTHING_OPEN = "There's nothing open right now. Tell me what you're looking for and I'll start."
@@ -28,11 +33,13 @@ def shortlist_link(request_id) -> str:
 
 
 def _context(conn, known: dict, request: dict | None) -> dict:
+    plans = known_plans(conn)
     if not request:
-        return {"facts_on_file": known, "current_search": None}
+        return {"facts_on_file": known, "current_search": None, "known_plan_names": plans}
     draft = drafts.latest_draft(conn, request["id"])
     return {
         "facts_on_file": known,
+        "known_plan_names": plans,
         "current_search": {
             "specialty": request["specialty"],
             "preferences": request["preferences"],
@@ -146,12 +153,18 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
                                     known, research.prior_provider(conn, known))
     elif learned:
         reply = NOTED
+    elif request and request["state"] == "drafted":
+        # Small talk or something unclear while a draft waits: don't guess, don't send, and
+        # don't let the draft get forgotten.
+        reply = care.STILL_WAITING
     elif ex.intent == "smalltalk":
         reply = ANYTIME
-    elif request and request["state"] == "drafted":
-        reply = care.STILL_WAITING              # unclear text while a draft waits: don't guess, don't send
     else:
         reply = FALLBACK
+
+    if ex.unclear_fact and not any(f.key == ex.unclear_fact for f in ex.facts):
+        ask = SAY_AGAIN.get(ex.unclear_fact, SAY_AGAIN_DEFAULT)
+        reply = ask if reply in (FALLBACK, NOTED) else f"{reply}\n{ask}"
 
     messages.add_message(conn, turn.family_id, "out", reply, turn_id=turn.id)
     return reply

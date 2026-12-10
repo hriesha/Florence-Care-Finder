@@ -133,6 +133,7 @@ def test_an_unclear_text_while_a_draft_waits_sends_nothing(conn, family):
     turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 0)
     turn(conn, family, "the first one", Extraction(intent="pick", pick_option=1, pick_quote="the first one"), 1)
     assert turn(conn, family, "is it raining there", Extraction(intent="other"), 2) == care.STILL_WAITING
+    assert turn(conn, family, "lol ok", Extraction(intent="smalltalk"), 3) == care.STILL_WAITING
     assert drafts.outbox(conn, care_requests.open_request(conn, family["id"])["id"]) == []
 
 

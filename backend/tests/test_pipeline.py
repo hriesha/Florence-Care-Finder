@@ -7,7 +7,7 @@ import pytest
 from app.pipeline import worker
 from app.pipeline.burst import is_quiet, take_turn
 from app.pipeline.extract import Extraction, PreferenceChange, QuotedFact, apply_changes, verify
-from app.pipeline.router import ANYTIME, ASK_MUST, ASK_SPECIALTY, NOTED, UPDATED, handle_turn
+from app.pipeline.router import ANYTIME, ASK_MUST, ASK_SPECIALTY, NOTED, SAY_AGAIN, UPDATED, handle_turn
 from app.store import care_requests, facts, messages, seeding
 from app.store.db import connect
 
@@ -219,6 +219,19 @@ def test_changes_merge_into_what_she_already_asked_for():
     assert merged == {"must": ["accepting_new"], "ignore": [], "more": ["distance"], "less": [],
                       "max_wait_days": None}
     assert apply_changes({}, [change("wait", "must", "x")])["more"] == ["wait"]   # no number, so not a hard rule
+
+
+def test_a_value_that_cannot_be_right_is_asked_for_again_not_repaired(conn, family):
+    reply = handle_turn(conn, say(conn, family, "zip is 9815"),
+                        scripted(Extraction(intent="other", unclear_fact="zip")), TODAY)
+    assert reply == SAY_AGAIN["zip"]
+    assert facts.current_facts(conn, family["id"], family["child_id"])["zip"] == "98115"     # unchanged
+
+
+def test_extractor_is_shown_the_plan_names_florence_knows(conn, family):
+    extract = scripted(Extraction(intent="smalltalk"))
+    handle_turn(conn, say(conn, family, "hi"), extract, TODAY)
+    assert "Fernleaf Health PPO" in extract.seen[0][1]["known_plan_names"]
 
 
 def test_asking_how_florence_ranks_gets_the_full_picture(conn, family):
