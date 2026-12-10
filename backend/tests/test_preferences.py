@@ -101,12 +101,15 @@ def test_preferences_load_from_a_plain_dict():
 def test_default_reply_is_suggestions_first_then_one_short_question():
     ranked = rank(NEED, [provider(name="Top"), provider(name="Second", next_opening_days=80)], TODAY)
     text = thread_text(ranked, link="https://florence.example/s/1")
-    lines = text.split("\n")
-    assert lines[0].startswith("Top pick: Top. Lists neuromuscular scoliosis, takes Fernleaf Health PPO.")
-    assert lines[1] == "1 more, with the details on each: https://florence.example/s/1"
-    assert lines[-1] == ASK
+    blocks = text.split("\n\n")
+    assert blocks[0] == "Top picks:"
+    assert blocks[1] == "1. Top\n   Lists neuromuscular scoliosis\n   Takes Fernleaf Health PPO"
+    assert all(block.count("\n") <= 2 for block in blocks)   # never more than two lines under a name
+    assert blocks[2].startswith("2. Second\n")
+    assert blocks[3] == "All 2, with details:\nhttps://florence.example/s/1"
+    assert blocks[-1] == "Reply with a number to pick one.\n" + ASK
     assert "of 100" not in text and "/100" not in text      # no weights or scores in the thread
-    assert len(text) < 320
+    assert max(len(line) for line in text.split("\n")) < 60  # short lines, easy to skim
 
 
 def test_reply_after_she_states_preferences_confirms_them_instead_of_asking_again():

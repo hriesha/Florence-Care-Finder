@@ -90,7 +90,7 @@ def must_texts(prefs: Preferences) -> list[str]:
 
 
 # The one question that goes under a default shortlist.
-ASK = "Want a different order? Tell me if sooner or closer matters most, or if anything is a must."
+ASK = "Or tell me what matters most: sooner, closer, a must."
 
 
 def ranked_for(prefs: Preferences) -> str | None:
@@ -112,9 +112,11 @@ def describe(prefs: Preferences = Preferences()) -> str:
         lines.append("Must have: " + "; ".join(musts) + ".")
     lines.append("Then I rank by, most important first:" if musts
                  else "Here's how I rank, most important first:")
+    lines.append("")
     lines += [f"{i}. {LABELS[n].capitalize()} ({weights[n]:g} of 100)" for i, n in enumerate(counted, 1)]
     skipped = [LABELS[n] for n in weights if weights[n] == 0]
     if skipped:
         lines.append("Not counting: " + "; ".join(skipped) + ".")
+    lines.append("")
     lines.append("Tell me if something matters more or less to you, or is a must.")
     return "\n".join(lines)

@@ -45,10 +45,15 @@ def which_one(conn: psycopg.Connection, request: dict, lead: str) -> str:
     shortlist = care_requests.current_shortlist(conn, request["id"])
     if not shortlist:
         return WHICH_ONE
-    top = providers.get_provider(conn, shortlist[0]["provider_id"])
     link = f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist.html?r={request['id']}"
-    return (f"{lead} Should I go with my top pick, {top['name']}, or do you want to choose from the list? {link}\n"
-            "Nothing goes out until you've read it and said yes.")
+    options = [f"{row['rank']}. {row['name']}" + (" (my top pick)" if row["rank"] == 1 else "")
+               for row in shortlist[:3]]
+    return "\n\n".join([
+        f"{lead} Which one?",
+        "\n".join(options),
+        f"Details on each:\n{link}",
+        "Reply with a number.\nNothing goes out until you've read it and said yes.",
+    ])
 
 
 def pick(conn: psycopg.Connection, request: dict, option: int | None, message_id) -> str:
@@ -69,7 +74,7 @@ def pick(conn: psycopg.Connection, request: dict, option: int | None, message_id
     drafts.create_draft(conn, request["id"], "request", provider["email"], **text)
     care_requests.set_chosen(conn, request["id"], provider["id"])
     care_requests.set_state(conn, request["id"], "drafted", f"Dana picked {provider['name']}", message_id)
-    return (f"Here's what I'd send to {provider['name']}: {draft_link(request['id'])}\n"
+    return (f"Here's what I'd send to {provider['name']}:\n{draft_link(request['id'])}\n\n"
             "Send it? Say yes, or tell me what to add.")
 
 
@@ -84,7 +89,7 @@ def add_note(conn: psycopg.Connection, request: dict, note: str, message_id) -> 
         wording.with_note(draft["body"], family["parent_name"], note), draft["fact_ids"], made_by="dana")
     care_requests.set_state(conn, request["id"], request["state"] if draft["kind"] == "follow_up" else "drafted",
                             f"draft v{new['version']}: Dana added a note", message_id)
-    return f"Added. Here's the new version: {draft_link(request['id'])}\nSend this one?"
+    return f"Added. Here's the new version:\n{draft_link(request['id'])}\n\nSend this one?"
 
 
 def revise(conn: psycopg.Connection, request: dict, message_id) -> str:
@@ -106,7 +111,7 @@ def revise(conn: psycopg.Connection, request: dict, message_id) -> str:
     new = drafts.create_draft(conn, request["id"], "request", draft["to_address"], **text, made_by="florence")
     care_requests.set_state(conn, request["id"], "drafted",
                             f"draft v{new['version']}: Florence's shorter version", message_id)
-    return (f"Here's a shorter version that gets to the point faster: {draft_link(request['id'])}\n"
+    return (f"Here's a shorter version that gets to the point faster:\n{draft_link(request['id'])}\n\n"
             "Send this one? If it's still not right, tell me what to change.")
 
 
@@ -133,7 +138,7 @@ def approve(conn: psycopg.Connection, request: dict, message_id, now: datetime) 
     due_at, local_date = nudge_due(now, family["tz"])
     followups.schedule(conn, request["id"], "nudge_parent", due_at, local_date, family["tz"])
     care_requests.set_state(conn, request["id"], "awaiting_reply", f"check in with Dana on {local_date}")
-    return (f"Sent to {provider['name']}. If they haven't answered by {_day(due_at, family['tz'])}, "
+    return (f"Sent to {provider['name']}.\n\nIf they haven't answered by {_day(due_at, family['tz'])}, "
             "I'll check in with you once.")
 
 

@@ -102,8 +102,8 @@ def create(conn: psycopg.Connection, family_id, child_id, message_id) -> str:
     content = build(conn, family_id, child_id)
     checklists.save(conn, family_id, content, message_id)
     count = len(content["todo"])
-    return (f"Here's a starter checklist for {content['child']}, {count} things to line up: "
-            f"{checklist_link(family_id)}\n"
+    return (f"Here's a starter checklist for {content['child']}, {count} things to line up:\n"
+            f"{checklist_link(family_id)}\n\n"
             "Each one says where it came from. Tap one to have me start on it.")
 
 

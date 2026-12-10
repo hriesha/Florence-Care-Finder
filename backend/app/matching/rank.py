@@ -102,27 +102,43 @@ def headline(match: Match) -> str:
     return text
 
 
+SHOWN = 3          # options spelled out in a text; the rest are one tap away
+PICK = "Reply with a number to pick one."
+
+
+def option_lines(number: int, match: Match, prior: dict | None = None) -> str:
+    """One option as a numbered block: name, the best reason, then the caveat (or a second reason)."""
+    counted = [p for p in match.breakdown if p.max > 0 and p.status == "known"]
+    good = sorted((p for p in counted if p.fit >= 0.8), key=lambda p: -p.max)[:2]
+    reasons = [p.reason.split(", last checked")[0] for p in good]
+    caveats = (match.unconfirmed
+               or [p.reason.split(", last checked")[0] for p in counted if p.fit == 0]
+               or [u["text"] for u in match.unknowns])
+    details = reasons[:1] + (caveats[:1] or reasons[1:2])
+    return "\n".join([f"{number}. {match.provider['name']}"] + [f"   {d}" for d in details])
+
+
 def thread_text(matches: list[Match], prefs: Preferences = Preferences(), link: str | None = None,
                 prior: dict | None = None) -> str:
-    """What Florence texts back: the top pick, where the rest are, and one short question.
+    """What Florence texts back: a short numbered list she can answer with one digit.
 
-    Suggestions come first. Dana only hears about ranking if she wants to change it, and the
-    scores and breakdowns stay on the shortlist page.
+    Blocks are separated by a blank line so the text can be skimmed. Scores, breakdowns and
+    anything past the first three stay on the shortlist page.
     """
     asked = ranked_for(prefs)
     if not matches:
         return summarize(matches, prefs)
-    lines = []
+    blocks = []
     if must_texts(prefs) and matches[0].unconfirmed:
-        lines.append(summarize(matches, prefs))
-    lead = "Closest I have" if matches[0].unconfirmed else "Top pick"
-    lines.append(f"{lead}: {headline(matches[0])}")
-    if prior and matches[0].like_prior:
-        lines.append(f"Like {prior['name']}, they focus on {' and '.join(matches[0].like_prior)}.")
-    rest = len(matches) - 1
-    if rest and link:
-        lines.append(f"{rest} more, with the details on each: {link}")
-    elif rest:
-        lines.append(f"{rest} more on the list.")
-    lines.append(asked if asked else ASK)
-    return "\n".join(lines)
+        blocks.append(summarize(matches, prefs))
+    shown = matches[:SHOWN]
+    lead = "Closest I have" if matches[0].unconfirmed else ("Top pick" if len(shown) == 1 else f"Top picks")
+    blocks.append(f"{lead}:")
+    blocks += [option_lines(n, m, prior) for n, m in enumerate(shown, 1)]
+    alike = [str(n) for n, m in enumerate(shown, 1) if m.like_prior]
+    if prior and alike:
+        blocks.append(f"Same focus as {prior['name']}: {', '.join(alike)}.")
+    if link:
+        blocks.append(f"All {len(matches)}, with details:\n{link}")
+    blocks.append(PICK + "\n" + (asked if asked else ASK))
+    return "\n\n".join(blocks)
