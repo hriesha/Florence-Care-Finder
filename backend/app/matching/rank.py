@@ -3,7 +3,7 @@ from datetime import date
 
 import psycopg
 
-from app.matching.preferences import Preferences, must_texts
+from app.matching.preferences import ASK, Preferences, must_texts, ranked_for
 from app.matching.score import Match, Need, score
 from app.store.facts import current_facts
 from app.store.providers import providers_by_specialty
@@ -36,7 +36,7 @@ def shortlist(conn: psycopg.Connection, family_id, child_id, specialty: str, tod
 
 
 def explain(match: Match) -> str:
-    """Short text for the thread: why this one, any dealbreaker, then what Florence doesn't know."""
+    """The longer version for the shortlist page: why, any dealbreaker, what Florence doesn't know."""
     counted = [p for p in match.breakdown if p.max > 0 and p.status == "known"]
     good = sorted((p for p in counted if p.fit >= 0.8), key=lambda p: -p.max)
     bad = [p for p in counted if p.fit == 0]
@@ -69,3 +69,43 @@ def summarize(matches: list[Match], prefs: Preferences = Preferences()) -> str:
         return (f"No one I can confirm meets your musts ({asked}). "
                 f"{maybe} might, but my info on them is missing or old. Want me to ask them?")
     return f"No one meets your musts ({asked}). Want to loosen one?"
+
+
+def headline(match: Match) -> str:
+    """One pick in a breath: two best reasons and the one caveat that matters most."""
+    counted = [p for p in match.breakdown if p.max > 0 and p.status == "known"]
+    good = sorted((p for p in counted if p.fit >= 0.8), key=lambda p: -p.max)[:2]
+    reasons = [p.reason.split(", last checked")[0] for p in good]
+    caveats = (match.unconfirmed
+               or [p.reason.split(", last checked")[0] for p in counted if p.fit == 0]
+               or [u["text"] for u in match.unknowns])
+    text = match.provider["name"]
+    if reasons:
+        text += ". " + reasons[0] + "".join(f", {r[0].lower()}{r[1:]}" for r in reasons[1:])
+    text += "."
+    if caveats:
+        text += f" {caveats[0]}."
+    return text
+
+
+def thread_text(matches: list[Match], prefs: Preferences = Preferences(), link: str | None = None) -> str:
+    """What Florence texts back: the top pick, where the rest are, and one short question.
+
+    Suggestions come first. Dana only hears about ranking if she wants to change it, and the
+    scores and breakdowns stay on the shortlist page.
+    """
+    asked = ranked_for(prefs)
+    if not matches:
+        return summarize(matches, prefs)
+    lines = []
+    if must_texts(prefs) and matches[0].unconfirmed:
+        lines.append(summarize(matches, prefs))
+    lead = "Closest I have" if matches[0].unconfirmed else "Top pick"
+    lines.append(f"{lead}: {headline(matches[0])}")
+    rest = len(matches) - 1
+    if rest and link:
+        lines.append(f"{rest} more, with the details on each: {link}")
+    elif rest:
+        lines.append(f"{rest} more on the list.")
+    lines.append(asked if asked else ASK)
+    return "\n".join(lines)

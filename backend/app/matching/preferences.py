@@ -1,8 +1,9 @@
 """What matters to this parent. Starts from Florence's default weights and bends to what she says.
 
-Dana is told the default order up front. She can say something matters more, less or not at
-all, and the weights shift. She can also make something a must: then it stops being a matter
-of points and a provider that fails it is left off the list.
+Dana gets suggestions first, ranked with the defaults, plus one short question. If she says
+something matters more, less or not at all, the weights shift. If she names a hard requirement
+it becomes a must: a provider that fails it is left off the list. She never has to read the
+weights; they sit behind each suggestion for when she wants to look.
 """
 from dataclasses import dataclass
 
@@ -83,8 +84,21 @@ def must_texts(prefs: Preferences) -> list[str]:
     return texts
 
 
+# The one question that goes under a default shortlist.
+ASK = "Want a different order? Tell me if sooner or closer matters most, or if anything is a must."
+
+
+def ranked_for(prefs: Preferences) -> str | None:
+    """One line confirming what she asked for, or None if she hasn't asked for anything."""
+    bits = [f"must: {text}" for text in must_texts(prefs)]
+    bits += [f"{LABELS[n]} counts more" for n in prefs.more]
+    bits += [f"{LABELS[n]} counts less" for n in prefs.less]
+    bits += [f"not counting {LABELS[n]}" for n in prefs.ignore]
+    return "Ranked your way (" + "; ".join(bits) + ")." if bits else None
+
+
 def describe(prefs: Preferences = Preferences()) -> str:
-    """Text for the thread: how Florence is ranking right now, and that Dana can change it."""
+    """The full picture, only for when Dana asks how Florence ranks. Too long to send unasked."""
     weights = weights_for(prefs)
     counted = sorted((n for n in weights if weights[n] > 0), key=lambda n: -weights[n])
     lines = []

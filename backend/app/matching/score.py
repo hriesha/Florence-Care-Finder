@@ -52,6 +52,17 @@ class Match:
     unknowns: list[dict] = field(default_factory=list)
     unconfirmed: list[str] = field(default_factory=list)   # musts we can't confirm either way
 
+    def as_dict(self) -> dict:
+        """Everything the shortlist page needs to show this pick and its expandable breakdown."""
+        return {
+            "provider_id": str(self.provider["id"]) if self.provider.get("id") else None,
+            "name": self.provider["name"],
+            "score": self.score,
+            "breakdown": [part.as_dict() for part in self.breakdown],
+            "unknowns": self.unknowns,
+            "unconfirmed": self.unconfirmed,
+        }
+
 
 def _is_stale(verified_at: date | None, today: date) -> bool:
     return verified_at is None or today - verified_at > STALE_AFTER
