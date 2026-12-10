@@ -1,0 +1,23 @@
+# Decisions
+
+Short log. Newest at the bottom. Each entry: what, why, what it costs.
+
+## 1. Texting + finding care
+Hardest workflow on the simplest interface. Puts the difficulty in data, ranking and scheduling, where it can be tested, instead of audio plumbing.
+Cost: lower interface credit than voice.
+
+## 2. Reliance, not engagement
+Florence earns reliance by closing loops (booked, answered), not by messaging more. Nudges only come from real events, one per event, never in quiet hours.
+Cost: fewer touchpoints to show in a demo.
+
+## 3. Unknown is a value
+Provider fields are NULL when not known and shown as "unknown" with a last-verified date. The ranking lowers confidence instead of guessing.
+Cost: rankings look less certain than a competitor that guesses.
+
+## 4. The database enforces "never twice"
+Unique key on follow-ups and on outbox drafts, claim-then-send worker. Code bugs can delay a send, not duplicate it.
+Cost: a crash between claim and send needs a reclaim timeout.
+
+## 5. Approval is tied to a draft version
+A yes approves one exact draft. Any edit makes a new version that needs its own yes.
+Cost: one extra tap after edits.
