@@ -1,0 +1,11 @@
+{
+  "checks": "Told the office promised a call back by Friday, Florence moves her one check-in to after that day.",
+  "steps": [
+    {"say": "need a scoliosis doc for sam", "expect": {"state": "shortlisted"}},
+    {"say": "1", "expect": {"state": "drafted"}},
+    {"say": "yes send it", "expect": {"state": "awaiting_reply", "outbox": 1}},
+    {"say": "i called them, they said theyd call back by friday",
+     "expect": {"replies": 1, "outbox": 1, "state": "awaiting_reply",
+                "reply_has": ["they said by Friday", "I'll check in with you"]}}
+  ]
+}

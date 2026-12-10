@@ -4,14 +4,14 @@ Each function does one step, moves the state with a logged reason, and returns w
 says to Dana. Nothing reaches the outbox without an approval on that exact draft version.
 """
 import os
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import psycopg
 
 from app.care import drafts as wording
 from app.care import research
-from app.followups.schedule import nudge_due
+from app.followups.schedule import nudge_after, nudge_due
 from app.store import care_requests, drafts, facts, families, followups, messages, providers
 
 NOTHING_TO_SEND = "There's nothing waiting for your yes right now."
@@ -19,6 +19,9 @@ NOTHING_TO_EDIT = "There's no unsent draft to change. Pick a provider and I'll w
 STILL_WAITING = "The draft is still waiting. Say yes to send it, or tell me what to add."
 CANT_REWRITE = ("I couldn't reword it that way without changing the details, so I've left it as it was.\n\n"
                 "Tell me what to add or take out and I'll do that.")
+NOTHING_OUT = "There's no request out with an office right now, so there's nothing for me to chase yet."
+WHAT_DAY = "What day did they say? I'll check in with you the morning after."
+ALREADY_CHASED = "Got it. I've already sent the one follow-up, so I'll tell you as soon as they answer."
 CHANGE_HOW = ("What would you change? Tell me in your own words and I'll add it, "
               "or pick a different office from the list.")
 WHICH_ONE = "Which one? Reply with its number on the list or its name."
@@ -118,6 +121,28 @@ def rewrite(conn: psycopg.Connection, request: dict, instruction: str, message_i
                             f"draft v{new['version']}: reworded as Dana asked", message_id)
     return (f"Done. Here's the new version:\n{draft_link(request['id'])}\n\n"
             "Send this one? If it's still not right, tell me what to change.")
+
+
+def office_promised(conn: psycopg.Connection, request: dict, promised: date | None, message_id,
+                    now: datetime) -> str:
+    """Dana says when the office told her they'd get back. The check-in moves to the morning
+    after that day, replacing the default three-day one. Still one check-in, still once."""
+    if request["state"] not in ("sent", "awaiting_reply"):
+        return NOTHING_OUT
+    if promised is None:
+        return WHAT_DAY
+    if any(f["kind"] == "chase_office" for f in followups.for_request(conn, request["id"])):
+        return ALREADY_CHASED
+    family = families.get_family(conn, request["family_id"])
+    today = now.astimezone(ZoneInfo(family["tz"])).date()
+    due_at, local_date = nudge_after(promised, today, family["tz"])
+    followups.cancel_open(conn, request["id"])
+    followups.schedule(conn, request["id"], "nudge_parent", due_at, local_date, family["tz"])
+    care_requests.set_state(conn, request["id"], request["state"],
+                            f"office promised an answer by {promised}; check-in moved to {local_date}", message_id)
+    said = f"{promised:%A, %b} {promised.day}"
+    return (f"Got it, they said by {said}.\n\n"
+            f"If they haven't by then, I'll check in with you {_day(due_at, family['tz'])}.")
 
 
 def revise(conn: psycopg.Connection, request: dict, message_id) -> str:

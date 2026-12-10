@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.care import drafts as wording
 from app.care import service as care
 from app.followups import worker
-from app.followups.schedule import in_quiet_hours, nudge_due, quiet_ends
+from app.followups.schedule import in_quiet_hours, nudge_after, nudge_due, quiet_ends
 from app.main import app
 from app.pipeline.extract import Extraction
 from app.pipeline.router import NOTHING_OPEN, handle_turn
@@ -320,3 +320,43 @@ def test_asked_to_reword_with_no_writer_falls_back_to_the_shorter_version(conn, 
     turn(conn, family, "first one", Extraction(intent="pick", pick_option=1, pick_quote="first one"), 1)
     reply = turn(conn, family, f"no {AS_HER}", Extraction(intent="edit_draft", rewrite_request=AS_HER), 2)
     assert "shorter version" in reply
+
+
+# "They said they'd call back by Friday" ------------------------------------------
+
+BY_FRIDAY = "they said they'd call back by friday"
+
+
+def test_a_day_the_office_promised_moves_the_check_in_to_the_morning_after(conn, family):
+    sent_request(conn, family)
+    request = care_requests.latest_request(conn, family["id"])
+    reply = turn(conn, family, BY_FRIDAY, Extraction(intent="office_promised", office_promised_by=date(2026, 12, 18),
+                                                     office_promised_quote=BY_FRIDAY), 10)
+    assert reply == "Got it, they said by Friday, Dec 18.\n\nIf they haven't by then, I'll check in with you Monday, Dec 21."
+    rows = [(f["status"], f["due_local_date"]) for f in followups.for_request(conn, request["id"])]
+    assert rows == [("cancelled", date(2026, 12, 14)), ("pending", date(2026, 12, 21))]   # still exactly one pending
+    conn.commit()
+    assert worker.tick(MONDAY_10AM, request["id"]) == []                                  # the old day passes quietly
+
+
+def test_a_promise_with_no_day_gets_one_question_and_changes_nothing(conn, family):
+    sent_request(conn, family)
+    request = care_requests.latest_request(conn, family["id"])
+    reply = turn(conn, family, "they said they'd call back soon", Extraction(intent="office_promised"), 10)
+    assert reply == care.WHAT_DAY
+    assert [f["status"] for f in followups.for_request(conn, request["id"])] == ["pending"]
+
+
+def test_a_promised_day_not_in_her_words_or_with_nothing_sent_is_not_acted_on(conn, family):
+    reply = turn(conn, family, "ok", Extraction(intent="office_promised", office_promised_by=date(2026, 12, 18),
+                                                office_promised_quote="by friday"), 0)
+    assert reply == NOTHING_OPEN
+    turn(conn, family, "need a scoliosis doc", Extraction(**ORTHO), 1)
+    reply = turn(conn, family, BY_FRIDAY, Extraction(intent="office_promised", office_promised_by=date(2026, 12, 18),
+                                                     office_promised_quote=BY_FRIDAY), 2)
+    assert reply == care.NOTHING_OUT
+
+
+def test_a_promised_day_already_past_checks_in_the_next_working_morning():
+    due, day = nudge_after(date(2026, 12, 4), date(2026, 12, 11), "America/Los_Angeles")   # today is a Friday
+    assert day == date(2026, 12, 14) and due == datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)

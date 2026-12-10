@@ -17,6 +17,15 @@ def nudge_due(sent_at: datetime, tz: str, wait_days: int = WAIT_DAYS) -> tuple[d
     return local.astimezone(ZoneInfo("UTC")), day
 
 
+def nudge_after(promised: date, today: date, tz: str) -> tuple[datetime, date]:
+    """The office gave a day. Check in the morning after it (never in the past), weekends roll to Monday."""
+    zone = ZoneInfo(tz)
+    day = max(promised, today) + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return datetime.combine(day, NUDGE_AT, tzinfo=zone).astimezone(ZoneInfo("UTC")), day
+
+
 def in_quiet_hours(local: time, quiet_start: time, quiet_end: time) -> bool:
     """Quiet hours usually wrap midnight (21:00 to 08:00)."""
     if quiet_start <= quiet_end:

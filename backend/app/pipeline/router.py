@@ -32,14 +32,15 @@ def shortlist_link(request_id) -> str:
     return f"{os.environ.get('PUBLIC_URL', 'http://localhost:5173')}/shortlist.html?r={request_id}"
 
 
-def _context(conn, family_id, known: dict, request: dict | None) -> dict:
+def _context(conn, family_id, known: dict, request: dict | None, today: date) -> dict:
     plans = known_plans(conn)
     said = messages.last_out(conn, family_id)
     if not request:
-        return {"facts_on_file": known, "current_search": None, "known_plan_names": plans,
+        return {"today": f"{today:%A} {today}", "facts_on_file": known, "current_search": None, "known_plan_names": plans,
                 "florence_last_text": said}
     draft = drafts.latest_draft(conn, request["id"])
     return {
+        "today": f"{today:%A} {today}",
         "florence_last_text": said,
         "facts_on_file": known,
         "known_plan_names": plans,
@@ -94,7 +95,7 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
     request = care_requests.open_request(conn, turn.family_id)
 
     now = now or datetime.now(timezone.utc)
-    ex, _dropped = verify(extract(turn.text, _context(conn, turn.family_id, known, request)), turn.text)
+    ex, _dropped = verify(extract(turn.text, _context(conn, turn.family_id, known, request, today)), turn.text)
     learned = _save_facts(conn, turn, child_id, ex)
     last = turn.messages[-1]["id"]
 
@@ -133,7 +134,7 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
         reply = checklist.create(conn, turn.family_id, child_id, last)
     elif ex.intent == "explain_ranking":
         reply = describe(Preferences.from_dict(request["preferences"]) if request else Preferences())
-    elif ex.intent in ("pick", "approve", "edit_draft", "not_now") and request is None:
+    elif ex.intent in ("pick", "approve", "edit_draft", "not_now", "office_promised") and request is None:
         reply = NOTHING_OPEN
     elif ex.intent == "pick":
         reply = care.pick(conn, request, ex.pick_option, last)
@@ -147,6 +148,8 @@ def handle_turn(conn: psycopg.Connection, turn: Turn, extract: Extractor, today:
             reply = care.rewrite(conn, request, ex.rewrite_request, last, write)
         else:
             reply = care.revise(conn, request, last)
+    elif ex.intent == "office_promised":
+        reply = care.office_promised(conn, request, ex.office_promised_by, last, now or datetime.now(timezone.utc))
     elif ex.intent == "not_now":
         reply = care.park(conn, request, last)
     elif learned and request and request["specialty"]:

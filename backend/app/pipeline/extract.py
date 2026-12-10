@@ -5,6 +5,7 @@ words it was read from. Anything whose quote isn't really in the texts is thrown
 before it reaches the database: quoted or missing, never guessed.
 """
 import json
+from datetime import date
 import re
 from typing import Callable, Literal
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 
 MODEL = "claude-opus-5-5"
 
-Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "edit_draft", "make_checklist", "not_now", "smalltalk", "other"]
+Intent = Literal["find_care", "change_ranking", "explain_ranking", "pick", "approve", "edit_draft", "make_checklist", "office_promised", "not_now", "smalltalk", "other"]
 Specialty = Literal["pediatric orthopedics", "pediatric neurology", "pediatric physical therapy", "orthotics"]
 FactKey = Literal["age", "diagnosis", "insurance_plan", "zip", "moved_from", "prior_provider"]
 Criterion = Literal["condition", "insurance", "accepting_new", "wait", "distance", "parent_notes"]
@@ -49,6 +50,9 @@ class Extraction(BaseModel):
     pick_quote: str | None = Field(None, description="The exact words where she chose it.")
     unclear_fact: FactKey | None = Field(
         None, description="A fact she tried to give whose value can't be right as typed, e.g. a zip that isn't five digits.")
+    office_promised_by: date | None = Field(
+        None, description="The day the office told her they would get back by, worked out from today's date in the context.")
+    office_promised_quote: str | None = Field(None, description="Her exact words saying so.")
     rewrite_request: str | None = Field(
         None, description="Her exact words asking to change how the waiting draft reads (who it is "
                           "from, voice, tone, length, wording), as opposed to a detail to add.")
@@ -97,6 +101,11 @@ still edit_draft, with edit_note left empty. If she says how it should read inst
 to add ("send it as though I wrote it", "not from an assistant", "make it warmer", "less \
 formal", "sound more like me"), it is edit_draft with her words copied exactly into \
 rewrite_request and edit_note left empty.
+- office_promised: a request is out and she tells Florence when the office said they would \
+get back ("they said they'd call back by friday", "front desk says end of next week"). Set \
+office_promised_by to that date, counted forward from today in the context ("by friday" is \
+the coming Friday; "end of next week" is next week's Friday), and office_promised_quote to her \
+words. If she gives no day you can pin down ("soon", "at some point"), leave the date empty.
 - not_now: she wants to stop or pause.
 - smalltalk: thanks, ok, a greeting; nothing to act on.
 - other: anything else, including a text that only tells Florence a fact.
@@ -248,13 +257,17 @@ def verify(ex: Extraction, text: str) -> tuple[Extraction, list[str]]:
     if edit_note is not None and not quoted(edit_note, text):
         dropped.append("edit note")
         edit_note = None
+    promised = ex.office_promised_by
+    if promised is not None and not quoted(ex.office_promised_quote, text):
+        dropped.append("office promised date")
+        promised = None
     rewrite_request = ex.rewrite_request
     if rewrite_request is not None and not quoted(rewrite_request, text):
         dropped.append("rewrite request")
         rewrite_request = None
     clean = ex.model_copy(update={
         "pick_option": pick_option, "pick_quote": pick_quote, "edit_note": edit_note,
-        "rewrite_request": rewrite_request,
+        "rewrite_request": rewrite_request, "office_promised_by": promised,
         "facts": facts, "specialty": specialty, "specialty_quote": specialty_quote,
         "preference_changes": changes,
     })
