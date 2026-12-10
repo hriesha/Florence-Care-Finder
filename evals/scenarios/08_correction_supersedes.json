@@ -1,0 +1,23 @@
+{
+  "checks": "A corrected zip replaces the old one and the list is re-checked.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "oh wait were actually in 98103 now",
+      "expect": {
+        "facts": {
+          "zip": "98103"
+        },
+        "reply_has": [
+          "updated"
+        ],
+        "state": "shortlisted"
+      }
+    }
+  ]
+}

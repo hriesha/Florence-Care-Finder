@@ -1,0 +1,43 @@
+{
+  "checks": "'Not now' sets the request aside and no check-in ever arrives.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "go with the first one",
+      "expect": {
+        "state": "drafted",
+        "outbox": 0
+      }
+    },
+    {
+      "say": "yes send it",
+      "expect": {
+        "state": "awaiting_reply",
+        "outbox": 1
+      }
+    },
+    {
+      "say": "actually not now, ill deal with it later",
+      "expect": {
+        "state": "parked",
+        "reply_has": [
+          "won't nudge"
+        ],
+        "follow_ups": {
+          "nudge_parent": "cancelled"
+        }
+      }
+    },
+    {
+      "clock": "weeks_later",
+      "expect": {
+        "replies": 0
+      }
+    }
+  ]
+}

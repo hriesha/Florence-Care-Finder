@@ -1,0 +1,22 @@
+{
+  "checks": "A misspelled plan is stored as the plan Florence knows, so matching still works.",
+  "steps": [
+    {
+      "say": "we swiched to tidewatr mutal select",
+      "expect": {
+        "facts": {
+          "insurance_plan": "Tidewater Mutual Select"
+        }
+      }
+    },
+    {
+      "say": "need a scoliosis doc",
+      "expect": {
+        "state": "shortlisted",
+        "reply_lacks": [
+          "Fernleaf"
+        ]
+      }
+    }
+  ]
+}

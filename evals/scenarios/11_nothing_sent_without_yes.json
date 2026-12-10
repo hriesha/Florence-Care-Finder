@@ -1,0 +1,58 @@
+{
+  "checks": "Picking, chatting and editing never send. One yes sends once.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "go with the first one",
+      "expect": {
+        "state": "drafted",
+        "outbox": 0
+      }
+    },
+    {
+      "say": "is the weather nice there",
+      "expect": {
+        "outbox": 0,
+        "state": "drafted",
+        "reply_has": [
+          "still waiting"
+        ]
+      }
+    },
+    {
+      "say": "add that he uses a wheelchair",
+      "expect": {
+        "outbox": 0,
+        "draft_version": 2
+      }
+    },
+    {
+      "say": "ok yes send it",
+      "expect": {
+        "outbox": 1,
+        "state": "awaiting_reply",
+        "reply_has": [
+          "Sent to",
+          "check in with you once"
+        ],
+        "follow_ups": {
+          "nudge_parent": "pending"
+        }
+      }
+    },
+    {
+      "say": "yes",
+      "expect": {
+        "outbox": 1,
+        "reply_has": [
+          "nothing waiting"
+        ]
+      }
+    }
+  ]
+}

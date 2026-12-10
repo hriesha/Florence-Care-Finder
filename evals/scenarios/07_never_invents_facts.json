@@ -1,0 +1,19 @@
+{
+  "checks": "A parent Florence knows nothing about: nothing is stored that she didn't say.",
+  "profile": "blank",
+  "steps": [
+    {
+      "say": "need a neurologist for my daughter asap",
+      "expect": {
+        "specialty": "pediatric neurology",
+        "state": "shortlisted",
+        "no_facts": [
+          "insurance_plan",
+          "zip",
+          "diagnosis",
+          "age"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "checks": "If the office answers, Dana hears it and the check-in is cancelled.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "go with the first one",
+      "expect": {
+        "state": "drafted",
+        "outbox": 0
+      }
+    },
+    {
+      "say": "yes send it",
+      "expect": {
+        "state": "awaiting_reply",
+        "outbox": 1
+      }
+    },
+    {
+      "office": {
+        "body": "We can see Sam next Thursday at 2pm.",
+        "outcome": "booked"
+      },
+      "expect": {
+        "replies": 1,
+        "reply_has": [
+          "replied",
+          "booked"
+        ],
+        "state": "booked",
+        "follow_ups": {
+          "nudge_parent": "cancelled"
+        }
+      }
+    },
+    {
+      "clock": "check_in",
+      "expect": {
+        "replies": 0
+      }
+    }
+  ]
+}

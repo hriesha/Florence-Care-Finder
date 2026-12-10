@@ -1,0 +1,25 @@
+{
+  "checks": "Five texts in a row are read as one turn and get one reply.",
+  "steps": [
+    {
+      "say": [
+        "ugh ok",
+        "so",
+        "sams back is getting worse",
+        "need a scoliosis doc",
+        "one that takes our insurance"
+      ],
+      "expect": {
+        "replies": 1,
+        "state": "shortlisted",
+        "specialty": "pediatric orthopedics",
+        "reply_has": [
+          "Top pick"
+        ],
+        "must": [
+          "insurance"
+        ]
+      }
+    }
+  ]
+}

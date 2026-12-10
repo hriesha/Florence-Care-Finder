@@ -1,0 +1,22 @@
+{
+  "checks": "A firm requirement becomes a must without the word 'must'.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "only ones that are taking new patients",
+      "expect": {
+        "must": [
+          "accepting_new"
+        ],
+        "reply_has": [
+          "Ranked your way"
+        ]
+      }
+    }
+  ]
+}

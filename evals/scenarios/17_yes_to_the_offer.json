@@ -1,0 +1,26 @@
+{
+  "checks": "After sign-up, a bare yes starts with the old doctor's specialty; no checklist is made unasked.",
+  "steps": [
+    {
+      "say": "yes pls",
+      "expect": {
+        "specialty": "pediatric orthopedics",
+        "state": "shortlisted",
+        "checklist": false,
+        "reply_has": [
+          "Starting with pediatric orthopedics",
+          "Like Emberwillow"
+        ]
+      }
+    },
+    {
+      "say": "can you make that checklist",
+      "expect": {
+        "checklist": true,
+        "reply_has": [
+          "starter checklist"
+        ]
+      }
+    }
+  ]
+}

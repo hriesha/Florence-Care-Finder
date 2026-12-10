@@ -1,0 +1,29 @@
+{
+  "checks": "Badly misspelled texts are still understood.",
+  "steps": [
+    {
+      "say": "ned a scolosis dr for sma, has to tkae our insurnce",
+      "expect": {
+        "specialty": "pediatric orthopedics",
+        "must": [
+          "insurance"
+        ],
+        "reply_has": [
+          "Top pick"
+        ]
+      }
+    },
+    {
+      "say": "dnt care abt distnce but hsa to be takng new pateints",
+      "expect": {
+        "must": [
+          "insurance",
+          "accepting_new"
+        ],
+        "ignore": [
+          "distance"
+        ]
+      }
+    }
+  ]
+}

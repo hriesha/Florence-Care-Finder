@@ -1,0 +1,68 @@
+{
+  "checks": "A quiet office gets one check-in and one follow-up, however often the worker runs.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "go with the first one",
+      "expect": {
+        "state": "drafted",
+        "outbox": 0
+      }
+    },
+    {
+      "say": "yes send it",
+      "expect": {
+        "state": "awaiting_reply",
+        "outbox": 1
+      }
+    },
+    {
+      "clock": "check_in",
+      "expect": {
+        "replies": 1,
+        "reply_has": [
+          "hasn't answered",
+          "one follow-up"
+        ],
+        "outbox": 1
+      }
+    },
+    {
+      "clock": "check_in",
+      "expect": {
+        "replies": 0
+      }
+    },
+    {
+      "clock": "weeks_later",
+      "expect": {
+        "replies": 0
+      }
+    },
+    {
+      "say": "yes pls",
+      "expect": {
+        "outbox": 2,
+        "reply_has": [
+          "Sent the follow-up"
+        ],
+        "follow_ups": {
+          "nudge_parent": "fired",
+          "chase_office": "fired"
+        }
+      }
+    },
+    {
+      "clock": "weeks_later",
+      "expect": {
+        "replies": 0,
+        "outbox": 2
+      }
+    }
+  ]
+}

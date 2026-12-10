@@ -1,0 +1,33 @@
+{
+  "checks": "A 24-hour must that no office can confirm is said plainly, not papered over.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": [
+        "has to treat his condition and wait cant be more than 24 hrs",
+        "dont care how far"
+      ],
+      "expect": {
+        "must": [
+          "condition"
+        ],
+        "max_wait_days": 1,
+        "ignore": [
+          "distance"
+        ],
+        "reply_has": [
+          "No one I can confirm",
+          "Want me to ask them?"
+        ],
+        "reply_lacks": [
+          "Top pick"
+        ]
+      }
+    }
+  ]
+}

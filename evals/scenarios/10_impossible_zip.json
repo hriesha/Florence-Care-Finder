@@ -1,0 +1,16 @@
+{
+  "checks": "A zip with a digit missing is asked for again, not stored and not repaired.",
+  "steps": [
+    {
+      "say": "our zip is 9815 now",
+      "expect": {
+        "facts": {
+          "zip": "98115"
+        },
+        "reply_has": [
+          "five digits"
+        ]
+      }
+    }
+  ]
+}

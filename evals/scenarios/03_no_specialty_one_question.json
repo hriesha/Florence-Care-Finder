@@ -1,0 +1,29 @@
+{
+  "checks": "With nothing to go on, Florence asks one question instead of guessing a specialty.",
+  "profile": "blank",
+  "steps": [
+    {
+      "say": "my kid needs a new doctor",
+      "expect": {
+        "replies": 1,
+        "reply_has": [
+          "What kind of specialist"
+        ],
+        "reply_lacks": [
+          "Top pick"
+        ],
+        "state": "searching"
+      }
+    },
+    {
+      "say": "physical therapy",
+      "expect": {
+        "specialty": "pediatric physical therapy",
+        "state": "shortlisted",
+        "reply_has": [
+          "Top pick"
+        ]
+      }
+    }
+  ]
+}

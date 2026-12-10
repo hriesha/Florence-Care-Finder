@@ -1,0 +1,23 @@
+{
+  "checks": "A soft preference shifts weight but rules nobody out.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "closer would be nice",
+      "expect": {
+        "must": [],
+        "more": [
+          "distance"
+        ],
+        "reply_has": [
+          "counts more"
+        ]
+      }
+    }
+  ]
+}

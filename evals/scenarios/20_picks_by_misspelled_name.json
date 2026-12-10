@@ -1,0 +1,21 @@
+{
+  "checks": "A provider picked by a misspelled name is the one that gets drafted.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "lets do kelprite",
+      "expect": {
+        "state": "drafted",
+        "reply_has": [
+          "Kelpwright"
+        ],
+        "outbox": 0
+      }
+    }
+  ]
+}

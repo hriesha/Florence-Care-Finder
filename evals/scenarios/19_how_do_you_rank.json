@@ -1,0 +1,22 @@
+{
+  "checks": "Asked how she ranks, Florence explains; she doesn't volunteer it otherwise.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "reply_lacks": [
+          "of 100"
+        ]
+      }
+    },
+    {
+      "say": "how do you decide whos first",
+      "expect": {
+        "reply_has": [
+          "most important first",
+          "of 100"
+        ]
+      }
+    }
+  ]
+}

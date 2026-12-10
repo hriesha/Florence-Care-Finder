@@ -1,0 +1,38 @@
+{
+  "checks": "A vague 'change it' gets one reworded draft; a second gets a question. Nothing is sent.",
+  "steps": [
+    {
+      "say": "need a scoliosis doc for sam",
+      "expect": {
+        "state": "shortlisted"
+      }
+    },
+    {
+      "say": "go with the first one",
+      "expect": {
+        "state": "drafted",
+        "outbox": 0
+      }
+    },
+    {
+      "say": "hmm change it",
+      "expect": {
+        "draft_version": 2,
+        "outbox": 0,
+        "reply_has": [
+          "shorter version"
+        ]
+      }
+    },
+    {
+      "say": "still not right",
+      "expect": {
+        "draft_version": 2,
+        "outbox": 0,
+        "reply_has": [
+          "What would you change"
+        ]
+      }
+    }
+  ]
+}
