@@ -339,6 +339,7 @@ def test_a_day_the_office_promised_moves_the_check_in_to_that_afternoon(conn, fa
     assert blocks[2] == "While you wait, your next best option:"
     name, *rest = blocks[3].split("\n")
     assert name != "Mossgate Children's Bone & Spine" and rest[-1].startswith("Call: +1206555")
+    assert len(rest) == 2 and not rest[0].startswith("Call")              # one reason, then the number
     rows = [(f["status"], f["due_local_date"]) for f in followups.for_request(conn, request["id"])]
     assert sorted(rows) == [("cancelled", date(2026, 12, 14)), ("pending", date(2026, 12, 11))]   # still one pending
     assert len(drafts.outbox(conn, request["id"])) == 1                  # naming a backup contacts nobody

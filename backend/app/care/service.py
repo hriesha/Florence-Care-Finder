@@ -130,8 +130,9 @@ def _next_best(conn: psycopg.Connection, request: dict) -> list[str]:
         if row["provider_id"] == request.get("chosen_provider"):
             continue
         provider = providers.get_provider(conn, row["provider_id"])
-        good = sorted((p for p in row["breakdown"] if p.get("status") == "known" and p.get("fit", 0) >= 0.8),
-                      key=lambda p: -p.get("max", 0))
+        good = sorted((p for p in row["breakdown"]
+                       if p.get("status") == "known" and p.get("max") and p["points"] >= 0.8 * p["max"]),
+                      key=lambda p: -p["max"])
         lines = [provider["name"]]
         if good:
             lines.append(good[0]["reason"].split(", last checked")[0])
